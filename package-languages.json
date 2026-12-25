@@ -1,70 +1,63 @@
 {
   "project": "KeepConnect Pro — Windows Desktop",
   "organization": "https://github.com/KeepC-Pro",
+  "repository": "https://github.com/KeepC-Pro/KeepConnect-Pro-Windows",
   "version": "1.2.0",
   "license": "GPL-3.0-or-later",
   "package_languages": [
     {
       "language": "Kotlin",
       "version": "2.3.0 (JVM 21)",
-      "role": "Primary Desktop Application, Compose Multiplatform UI, Tunnel Orchestrator, Protocol Parsers, Scanners, OpenVPN/Firefox/Opera/Serverless Engines, JNA Win32 Integration",
-      "extensions": [".kt", ".kts"]
+      "role": "Primary Windows Desktop Application, Compose Multiplatform UI, Tunnel Orchestrator, Protocol Parsers, Scanners, OpenVPN/Firefox/Opera/Serverless Engines, JNA Win32 Integration",
+      "paths": ["src/main/kotlin/**/*.kt", "build.gradle.kts", "settings.gradle.kts"]
     },
     {
-      "language": "Java / JVM",
-      "version": "OpenJDK 21 / 27 Runtime",
-      "role": "JVM Standard Networking, TLS/JSSE, OkHttp, JSch SSH Tunneling, ZXing QR Engine, JNA WinINet/DWM/WFP Interop",
-      "extensions": [".java", ".jar"]
+      "language": "C++",
+      "version": "C++17 (Win32 API)",
+      "role": "Native Win32 System Proxy & Elevation Helper, plus OpenVPN 2.6/Wintun, WinDivert64 & Skia DirectX runtime layer",
+      "paths": ["native/win32_helper/kpc_win_helper.cpp"]
+    },
+    {
+      "language": "Go",
+      "version": "Go 1.22+",
+      "role": "TLS 1.3 / ALPN h2 Reality SNI & Clean-IP CLI Probe, plus integrated Go tunneling cores (Xray-core, Sing-box, Aether, SNI-Spoofing-Go, V2Fly, StormDNS, MasterDnsVPN, VayDNS, DNSTT)",
+      "paths": ["native/go_probe/main.go", "native/go_probe/go.mod"]
+    },
+    {
+      "language": "Rust",
+      "version": "Rust 2021 Edition",
+      "role": "Fast Parallel TCP Endpoint Latency Scanner, plus integrated Slipstream Rust QUIC-over-DNS core",
+      "paths": ["native/rust_scanner/src/main.rs", "native/rust_scanner/Cargo.toml"]
     },
     {
       "language": "JavaScript",
-      "version": "ES2023 (Cloudflare Workers Runtime)",
+      "version": "ES2023 (Cloudflare Workers)",
       "role": "Cloudflare Worker Backend (Android HMAC/AES-GCM VIP Fetch, Windows 1-Click Direct Config Fetch, Push Notification Admin API & Panel)",
-      "extensions": [".js"]
+      "paths": ["cloudflare_worker_updated.js"]
     },
     {
       "language": "PowerShell",
       "version": "Windows PowerShell 5.1+",
-      "role": "Automated Windows Packaging, Multi-Architecture Release Builder, GPG Signing, VPS Manifest Publisher, Windows Firewall / Kill Switch & NIC Optimization",
-      "extensions": [".ps1"]
-    },
-    {
-      "language": "Batchfile",
-      "version": "Windows CMD",
-      "role": "One-Click Launchers, Gradle Wrapper, Architecture-Aware Portable Runners (x64 / x86 / ARM64)",
-      "extensions": [".bat"]
+      "role": "Multi-Architecture Packaging (Desktop, x64, x86, ARM64), GPG Release Signing, VPS Manifest Publishing, WFP Kill Switch & Windows NIC Optimizer",
+      "paths": ["build_windows_app.ps1", "publish_vps_release.ps1", "scripts/package_github_release.ps1"]
     },
     {
       "language": "Shell",
       "version": "POSIX sh",
-      "role": "Cross-Platform Gradle Wrapper & CI Automation",
-      "extensions": [".sh"]
+      "role": "Cross-Platform GPG Signature & SHA-256 Release Verification Script",
+      "paths": ["scripts/verify_release.sh"]
     },
     {
-      "language": "YAML",
-      "version": "GitHub Actions",
-      "role": "Automated CI/CD Multi-Architecture Build, GPG Signing & GitHub Releases Pipeline",
-      "extensions": [".yml"]
+      "language": "XML",
+      "version": "Win32 Assembly Manifest",
+      "role": "Windows 10/11 Per-Monitor V2 DPI Awareness, Long Path Support & UAC Execution Manifest",
+      "paths": ["src/main/resources/app.manifest.xml"]
     },
     {
-      "language": "JSON & TOML",
-      "version": "Xray 26.x / Sing-box 1.14 / DNS Tunnel Configs",
-      "role": "Dynamic Core Routing, FakeDNS, Fragment, Mux, Rule-Sets (.srs) & DNS Tunnel Configuration Generation",
-      "extensions": [".json", ".toml"]
-    }
-  ],
-  "integrated_native_core_languages": [
-    {
-      "language": "Go",
-      "cores": ["Xray-core", "Sing-box", "Aether (MASQUE/WARP)", "SNI-Spoofing-Go", "V2Fly", "StormDNS", "MasterDnsVPN", "VayDNS", "DNSTT"]
-    },
-    {
-      "language": "Rust",
-      "cores": ["Slipstream Rust (QUIC-over-DNS)"]
-    },
-    {
-      "language": "C / C++",
-      "cores": ["OpenVPN 2.6 + Wintun", "WinDivert 64-bit Packet Driver", "Skia / Skiko DirectX Graphics Engine"]
+      "language": "Batchfile",
+      "version": "Windows CMD",
+      "role": "One-Click Launchers & Architecture-Aware Portable Runners (x64 / x86 / ARM64)",
+      "paths": ["run_windows.bat"]
     }
   ],
   "ui_localizations": [
@@ -73,8 +66,8 @@
   ],
   "release_architectures": [
     "windows-desktop (x64 full bundle)",
-    "windows-x64 (64-bit portable & setup .exe)",
-    "windows-x86 (32-bit compatibility bundle)",
-    "windows-arm64 (native ARM64 bundle with ARM64 JRE & Skiko)"
+    "windows-x64 (64-bit portable .zip & setup .exe)",
+    "windows-x86 (32-bit compatibility .zip)",
+    "windows-arm64 (native ARM64 .zip with OpenJDK 21 ARM64 JRE + skiko-windows-arm64.dll)"
   ]
 }

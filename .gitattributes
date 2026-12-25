@@ -26,7 +26,13 @@ gradlew linguist-vendored
 gradlew.bat linguist-vendored
 gradle/** linguist-vendored
 src/main/kotlin/** linguist-detectable=true
+src/main/resources/app.manifest.xml linguist-detectable=true
+native/win32_helper/** linguist-detectable=true
+native/go_probe/** linguist-detectable=true
+native/rust_scanner/** linguist-detectable=true
 cloudflare_worker_updated.js linguist-detectable=true
 build_windows_app.ps1 linguist-detectable=true
 publish_vps_release.ps1 linguist-detectable=true
+scripts/package_github_release.ps1 linguist-detectable=true
+scripts/verify_release.sh linguist-detectable=true
 run_windows.bat linguist-detectable=true
