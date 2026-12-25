@@ -1,0 +1,32 @@
+# Normalize line endings across platforms
+* text=auto
+
+*.kt text eol=lf
+*.kts text eol=lf
+*.java text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+*.sh text eol=lf
+*.asc text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files
+*.png binary
+*.ico binary
+*.dat binary
+*.jar binary
+
+# GitHub Linguist language tracking
+gradlew linguist-vendored
+gradlew.bat linguist-vendored
+gradle/** linguist-vendored
+src/main/kotlin/** linguist-detectable=true
+cloudflare_worker_updated.js linguist-detectable=true
+build_windows_app.ps1 linguist-detectable=true
+publish_vps_release.ps1 linguist-detectable=true
+run_windows.bat linguist-detectable=true

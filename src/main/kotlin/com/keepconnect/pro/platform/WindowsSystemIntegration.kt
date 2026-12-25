@@ -1,0 +1,641 @@
+package com.keepconnect.pro.platform
+
+import com.keepconnect.pro.model.ThemeMode
+import com.sun.jna.Memory
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.platform.win32.Advapi32Util
+import com.sun.jna.platform.win32.Shell32
+import com.sun.jna.platform.win32.WinDef
+import com.sun.jna.platform.win32.WinReg
+import com.sun.jna.ptr.IntByReference
+import com.sun.jna.win32.StdCallLibrary
+import com.sun.jna.win32.W32APIOptions
+import org.json.JSONObject
+import java.awt.Window
+import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.concurrent.TimeUnit
+
+private interface WinInetLib : StdCallLibrary {
+    fun InternetSetOptionW(
+        hInternet: Pointer?,
+        dwOption: Int,
+        lpBuffer: Pointer?,
+        dwBufferLength: Int
+    ): Boolean
+
+    companion object {
+        const val INTERNET_OPTION_SETTINGS_CHANGED = 39
+        const val INTERNET_OPTION_REFRESH = 37
+        val INSTANCE: WinInetLib? by lazy {
+            runCatching {
+                Native.load("wininet", WinInetLib::class.java, W32APIOptions.DEFAULT_OPTIONS)
+            }.getOrNull()
+        }
+    }
+}
+
+private interface Shell32AdminExt : StdCallLibrary {
+    fun IsUserAnAdmin(): Boolean
+
+    companion object {
+        val INSTANCE: Shell32AdminExt? by lazy {
+            runCatching {
+                Native.load("shell32", Shell32AdminExt::class.java, W32APIOptions.DEFAULT_OPTIONS)
+            }.getOrNull()
+        }
+    }
+}
+
+private interface IpHlpApiNative : StdCallLibrary {
+    fun GetIfTable(pIfTable: Pointer?, pdwSize: IntByReference, bOrder: Boolean): Int
+
+    companion object {
+        val INSTANCE: IpHlpApiNative? by lazy {
+            runCatching {
+                Native.load("iphlpapi", IpHlpApiNative::class.java, W32APIOptions.DEFAULT_OPTIONS)
+            }.getOrNull()
+        }
+    }
+}
+
+private interface DwmApiNative : StdCallLibrary {
+    fun DwmSetWindowAttribute(
+        hwnd: WinDef.HWND,
+        dwAttribute: Int,
+        pvAttribute: Pointer,
+        cbAttribute: Int
+    ): Int
+
+    companion object {
+        const val DWMWA_USE_IMMERSIVE_DARK_MODE_PRE20H1 = 19
+        const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        const val DWMWA_WINDOW_CORNER_PREFERENCE = 33
+        const val DWMWA_BORDER_COLOR = 34
+        const val DWMWA_CAPTION_COLOR = 35
+        const val DWMWA_TEXT_COLOR = 36
+        const val DWMWCP_ROUND = 2
+
+        val INSTANCE: DwmApiNative? by lazy {
+            runCatching {
+                Native.load("dwmapi", DwmApiNative::class.java, W32APIOptions.DEFAULT_OPTIONS)
+            }.getOrNull()
+        }
+    }
+}
+
+object WindowsSystemIntegration {
+    private const val INTERNET_SETTINGS_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"
+    private const val STARTUP_RUN_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+    private const val STARTUP_APP_NAME = "KeepConnectPro"
+
+    private val BASE_BYPASS_ENTRIES = listOf(
+        "localhost",
+        "127.*",
+        "10.*",
+        "172.16.*",
+        "172.17.*",
+        "172.18.*",
+        "172.19.*",
+        "172.20.*",
+        "172.21.*",
+        "172.22.*",
+        "172.23.*",
+        "172.24.*",
+        "172.25.*",
+        "172.26.*",
+        "172.27.*",
+        "172.28.*",
+        "172.29.*",
+        "172.30.*",
+        "172.31.*",
+        "192.168.*",
+        "*.local"
+    )
+
+    private val IRAN_BYPASS_ENTRIES = listOf(
+        "*.ir",
+        "*.shaparak.com",
+        "*.digikala.com",
+        "*.aparat.com",
+        "*.varzesh3.com"
+    )
+
+    val isWindowsOs: Boolean by lazy {
+        System.getProperty("os.name").orEmpty().lowercase().contains("win")
+    }
+
+    fun isRunningAsAdmin(): Boolean {
+        if (!isWindowsOs) return false
+        Shell32AdminExt.INSTANCE?.let {
+            return runCatching { it.IsUserAnAdmin() }.getOrDefault(false)
+        }
+        return try {
+            val proc = ProcessBuilder("net", "session")
+                .redirectErrorStream(true)
+                .start()
+            proc.waitFor(2, TimeUnit.SECONDS)
+            proc.exitValue() == 0
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun relaunchAsAdmin(): Boolean {
+        if (!isWindowsOs) return false
+        return try {
+            val currentExe = ProcessHandle.current().info().command().orElse("")
+            val cmdArgs = ProcessHandle.current().info().arguments().orElse(emptyArray())
+            if (currentExe.isBlank()) return false
+            val joinedArgs = cmdArgs.joinToString(" ") { arg ->
+                if (arg.contains(" ")) "\"$arg\"" else arg
+            }
+            val instance = Shell32.INSTANCE.ShellExecute(
+                null,
+                "runas",
+                currentExe,
+                joinedArgs.ifBlank { null },
+                File(".").absolutePath,
+                1 // SW_SHOWNORMAL
+            )
+            val code = instance.toLong()
+            code > 32L
+        } catch (e: Throwable) {
+            AppLogger.warn("UAC", "Failed to request Administrator elevation: ${e.message}")
+            false
+        }
+    }
+
+    fun enableSystemProxy(
+        host: String = "127.0.0.1",
+        httpPort: Int,
+        bypassIran: Boolean,
+        extraBypass: String = ""
+    ): Boolean {
+        if (!isWindowsOs) return false
+        return try {
+            backupCurrentProxyIfNeeded()
+
+            val entries = mutableListOf<String>()
+            entries.addAll(BASE_BYPASS_ENTRIES)
+            if (bypassIran) {
+                entries.addAll(IRAN_BYPASS_ENTRIES)
+            }
+            extraBypass.split(";", ",", "\n")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .forEach { entries.add(it) }
+            entries.add("<local>")
+            val bypassStr = entries.distinct().joinToString(";")
+            val proxyServerValue = "$host:$httpPort"
+
+            Advapi32Util.registrySetIntValue(
+                WinReg.HKEY_CURRENT_USER,
+                INTERNET_SETTINGS_KEY,
+                "ProxyEnable",
+                1
+            )
+            Advapi32Util.registrySetStringValue(
+                WinReg.HKEY_CURRENT_USER,
+                INTERNET_SETTINGS_KEY,
+                "ProxyServer",
+                proxyServerValue
+            )
+            Advapi32Util.registrySetStringValue(
+                WinReg.HKEY_CURRENT_USER,
+                INTERNET_SETTINGS_KEY,
+                "ProxyOverride",
+                bypassStr
+            )
+            notifyWinInetChanged()
+            AppLogger.success("WinProxy", "Windows System Proxy enabled -> $proxyServerValue (Bypass IR: $bypassIran)")
+            true
+        } catch (e: Throwable) {
+            AppLogger.error("WinProxy", "Could not configure Windows System Proxy: ${e.message}")
+            false
+        }
+    }
+
+    fun disableSystemProxy(): Boolean {
+        if (!isWindowsOs) return false
+        return try {
+            val guardFile = AppPaths.proxyGuardFile
+            if (guardFile.isFile) {
+                val backup = runCatching { JSONObject(guardFile.readText(Charsets.UTF_8)) }.getOrNull()
+                if (backup != null) {
+                    val prevEnable = backup.optInt("proxyEnable", 0)
+                    val prevServer = backup.optString("proxyServer", "")
+                    val prevOverride = backup.optString("proxyOverride", "")
+                    val wasOwnProxy = prevServer.startsWith("127.0.0.1:108")
+                    if (!wasOwnProxy && prevEnable == 1 && prevServer.isNotBlank()) {
+                        Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 1)
+                        Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyServer", prevServer)
+                        Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyOverride", prevOverride)
+                    } else {
+                        Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 0)
+                    }
+                } else {
+                    Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 0)
+                }
+                runCatching { guardFile.delete() }
+            } else {
+                Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 0)
+            }
+            notifyWinInetChanged()
+            AppLogger.info("WinProxy", "Windows System Proxy disabled cleanly")
+            true
+        } catch (e: Throwable) {
+            AppLogger.warn("WinProxy", "Failed disabling Windows System Proxy: ${e.message}")
+            false
+        }
+    }
+
+    fun recoverOrphanedSystemProxyOnStartup() {
+        if (!isWindowsOs) return
+        try {
+            val guardFile = AppPaths.proxyGuardFile
+            val currentEnabled = runCatching {
+                Advapi32Util.registryGetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable")
+            }.getOrDefault(0)
+            val currentServer = runCatching {
+                Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyServer")
+            }.getOrDefault("")
+
+            if (guardFile.isFile || (currentEnabled == 1 && currentServer.startsWith("127.0.0.1:108"))) {
+                AppLogger.warn("ProxyGuard", "Recovered orphaned Windows System Proxy ($currentServer) from previous session")
+                disableSystemProxy()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun readCurrentSystemProxySummary(): String {
+        if (!isWindowsOs) return "Unsupported OS"
+        return try {
+            val en = Advapi32Util.registryGetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable")
+            val srv = if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyServer")) {
+                Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyServer")
+            } else ""
+            if (en == 1 && srv.isNotBlank()) "ON ($srv)" else "OFF"
+        } catch (_: Throwable) {
+            "OFF"
+        }
+    }
+
+    private fun backupCurrentProxyIfNeeded() {
+        val guardFile = AppPaths.proxyGuardFile
+        if (guardFile.isFile) return
+        try {
+            val prevEnable = if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable")) {
+                Advapi32Util.registryGetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable")
+            } else 0
+            val prevServer = if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyServer")) {
+                Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyServer")
+            } else ""
+            val prevOverride = if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyOverride")) {
+                Advapi32Util.registryGetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyOverride")
+            } else ""
+
+            val json = JSONObject().apply {
+                put("proxyEnable", prevEnable)
+                put("proxyServer", prevServer)
+                put("proxyOverride", prevOverride)
+                put("timestamp", System.currentTimeMillis())
+            }
+            guardFile.writeText(json.toString(2), Charsets.UTF_8)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun notifyWinInetChanged() {
+        runCatching {
+            val lib = WinInetLib.INSTANCE ?: return@runCatching
+            lib.InternetSetOptionW(null, WinInetLib.INTERNET_OPTION_SETTINGS_CHANGED, null, 0)
+            lib.InternetSetOptionW(null, WinInetLib.INTERNET_OPTION_REFRESH, null, 0)
+        }
+    }
+
+    fun isLaunchAtStartupEnabled(): Boolean {
+        if (!isWindowsOs) return false
+        return runCatching {
+            Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, STARTUP_RUN_KEY, STARTUP_APP_NAME)
+        }.getOrDefault(false)
+    }
+
+    fun setLaunchAtStartup(enabled: Boolean): Boolean {
+        if (!isWindowsOs) return false
+        return try {
+            if (enabled) {
+                val exePath = resolveLaunchCommandForStartup()
+                if (exePath.isBlank()) return false
+                Advapi32Util.registrySetStringValue(
+                    WinReg.HKEY_CURRENT_USER,
+                    STARTUP_RUN_KEY,
+                    STARTUP_APP_NAME,
+                    exePath
+                )
+            } else if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, STARTUP_RUN_KEY, STARTUP_APP_NAME)) {
+                Advapi32Util.registryDeleteValue(WinReg.HKEY_CURRENT_USER, STARTUP_RUN_KEY, STARTUP_APP_NAME)
+            }
+            true
+        } catch (e: Throwable) {
+            AppLogger.warn("Startup", "Could not update Windows Startup registry: ${e.message}")
+            false
+        }
+    }
+
+    private fun resolveLaunchCommandForStartup(): String {
+        val cmd = ProcessHandle.current().info().command().orElse("")
+        if (cmd.endsWith("KeepConnectPro.exe", ignoreCase = true)) {
+            return "\"$cmd\" --minimized"
+        }
+        val bat = File("run_windows.bat").absoluteFile
+        if (bat.isFile) {
+            return "\"${bat.absolutePath}\""
+        }
+        return if (cmd.isNotBlank()) "\"$cmd\"" else ""
+    }
+
+    fun flushWindowsDnsCache(): Boolean {
+        if (!isWindowsOs) return false
+        return try {
+            val proc = ProcessBuilder("ipconfig", "/flushdns")
+                .redirectErrorStream(true)
+                .start()
+            proc.inputStream.bufferedReader().readText()
+            proc.waitFor(4, TimeUnit.SECONDS)
+            val ok = proc.exitValue() == 0
+            if (ok) AppLogger.info("DNS", "Windows DNS resolver cache flushed")
+            ok
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun detectLanIpv4Addresses(): List<String> {
+        return try {
+            val result = mutableListOf<String>()
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+            for (nif in interfaces) {
+                if (!nif.isUp || nif.isLoopback || nif.isVirtual) continue
+                val disp = (nif.displayName + " " + nif.name).lowercase()
+                if (disp.contains("wintun") || disp.contains("keepconnect") || disp.contains("sing-box") || disp.contains("tap-windows")) {
+                    continue
+                }
+                for (addr in nif.inetAddresses) {
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress.orEmpty()
+                        if (ip.isNotBlank() && !ip.startsWith("169.254.")) {
+                            result.add(ip)
+                        }
+                    }
+                }
+            }
+            result.distinct()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Zero-spawn, language-independent Windows adapter byte counter via native `iphlpapi.dll!GetIfTable`.
+     * Reads total OutOctets (Tx) and InOctets (Rx) across non-loopback UP interfaces in <0.1ms.
+     */
+    fun readSystemNetworkBytesFast(): Pair<Long, Long>? {
+        if (!isWindowsOs) return null
+        val api = IpHlpApiNative.INSTANCE ?: return null
+        return try {
+            val sizeRef = IntByReference(0)
+            api.GetIfTable(null, sizeRef, false)
+            val needed = sizeRef.value
+            if (needed <= 4 || needed > 2 * 1024 * 1024) return null
+            val mem = Memory(needed.toLong())
+            if (api.GetIfTable(mem, sizeRef, false) != 0) return null
+            val numEntries = mem.getInt(0L)
+            // MIB_IFROW size on Windows is 860 bytes:
+            // offset 516 = dwType (IF_TYPE_SOFTWARE_LOOPBACK = 24), offset 552 = dwInOctets, offset 576 = dwOutOctets
+            val rowSize = 860L
+            var totalIn = 0L
+            var totalOut = 0L
+            for (i in 0 until numEntries) {
+                val base = 4L + (i * rowSize)
+                if (base + rowSize > needed) break
+                val ifType = mem.getInt(base + 516L)
+                if (ifType == 24) continue // skip loopback
+                val inOctets = mem.getInt(base + 552L).toLong() and 0xFFFFFFFFL
+                val outOctets = mem.getInt(base + 576L).toLong() and 0xFFFFFFFFL
+                totalIn += inOctets
+                totalOut += outOctets
+            }
+            totalOut to totalIn
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun rgbToColorRef(r: Int, g: Int, b: Int): Int =
+        ((b and 0xFF) shl 16) or ((g and 0xFF) shl 8) or (r and 0xFF)
+
+    /**
+     * Styles the native Windows 10/11 window title bar, caption text, rounded corners, and window border
+     * via `dwmapi.dll!DwmSetWindowAttribute` so it seamlessly matches the active KeepConnect Pro theme
+     * while preserving 100% native resize, Snap Layouts, and multi-DPI behavior.
+     */
+    fun applyThemedWindowChrome(
+        awtWindow: Window,
+        themeMode: ThemeMode,
+        isConnected: Boolean = false,
+        isMinimized: Boolean = false
+    ): Boolean {
+        if (!isWindowsOs) return false
+        val dwm = DwmApiNative.INSTANCE ?: return false
+        return try {
+            val hwndPtr = Native.getWindowPointer(awtWindow) ?: return false
+            val hwnd = WinDef.HWND(hwndPtr)
+
+            val isDark = isMinimized || themeMode != ThemeMode.LIGHT
+            val darkVal = IntByReference(if (isDark) 1 else 0)
+            dwm.DwmSetWindowAttribute(hwnd, DwmApiNative.DWMWA_USE_IMMERSIVE_DARK_MODE, darkVal.pointer, 4)
+            dwm.DwmSetWindowAttribute(hwnd, DwmApiNative.DWMWA_USE_IMMERSIVE_DARK_MODE_PRE20H1, darkVal.pointer, 4)
+
+            val roundVal = IntByReference(DwmApiNative.DWMWCP_ROUND)
+            dwm.DwmSetWindowAttribute(hwnd, DwmApiNative.DWMWA_WINDOW_CORNER_PREFERENCE, roundVal.pointer, 4)
+
+            val captionColor = when {
+                isMinimized -> rgbToColorRef(0x26, 0x18, 0x05) // Warm amber-bronze minimized state
+                themeMode == ThemeMode.AURORA_3D -> rgbToColorRef(0x0A, 0x06, 0x1C)
+                themeMode == ThemeMode.DARK -> rgbToColorRef(0x06, 0x0D, 0x1A)
+                else -> rgbToColorRef(0xEE, 0xF4, 0xFA)
+            }
+            val textColor = when {
+                isMinimized -> rgbToColorRef(0xFD, 0xE6, 0x8A)
+                themeMode == ThemeMode.AURORA_3D -> rgbToColorRef(0xF5, 0xF3, 0xFF)
+                themeMode == ThemeMode.DARK -> rgbToColorRef(0xF1, 0xF5, 0xF9)
+                else -> rgbToColorRef(0x0F, 0x17, 0x2A)
+            }
+            val borderColor = when {
+                isMinimized -> rgbToColorRef(0xF5, 0x9E, 0x0B) // Golden amber minimized border
+                isConnected -> rgbToColorRef(0x10, 0xB9, 0x81) // Live Emerald glow border when VPN connected
+                themeMode == ThemeMode.AURORA_3D -> rgbToColorRef(0x3E, 0x2B, 0x7D)
+                themeMode == ThemeMode.DARK -> rgbToColorRef(0x1F, 0x35, 0x50)
+                else -> rgbToColorRef(0xCB, 0xD5, 0xE1)
+            }
+
+            dwm.DwmSetWindowAttribute(hwnd, DwmApiNative.DWMWA_CAPTION_COLOR, IntByReference(captionColor).pointer, 4)
+            dwm.DwmSetWindowAttribute(hwnd, DwmApiNative.DWMWA_TEXT_COLOR, IntByReference(textColor).pointer, 4)
+            dwm.DwmSetWindowAttribute(hwnd, DwmApiNative.DWMWA_BORDER_COLOR, IntByReference(borderColor).pointer, 4)
+
+            // Match AWT backing canvas color so there is zero white flash during resize
+            awtWindow.background = when {
+                isMinimized -> java.awt.Color(0x26, 0x18, 0x05)
+                themeMode == ThemeMode.AURORA_3D -> java.awt.Color(0x0A, 0x06, 0x1C)
+                themeMode == ThemeMode.DARK -> java.awt.Color(0x06, 0x0D, 0x1A)
+                else -> java.awt.Color(0xEE, 0xF4, 0xFA)
+            }
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    // ==================== ZERO-LEAK WINDOWS KILL SWITCH (WFP FIREWALL + PROXY GUARD) ====================
+
+    private const val KS_RULE_PREFIX = "KeepConnectPro_KillSwitch_"
+
+    @Volatile
+    var isKillSwitchActive: Boolean = false
+        private set
+
+    private fun runNetshSilent(vararg args: String): Boolean {
+        return try {
+            val proc = ProcessBuilder(listOf("netsh") + args)
+                .redirectErrorStream(true)
+                .start()
+            proc.inputStream.bufferedReader().readText()
+            proc.waitFor(5, TimeUnit.SECONDS)
+            proc.exitValue() == 0
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Engages a leak-proof Windows Kill Switch:
+     * - With Admin rights: uses Windows Filtering Platform (`netsh advfirewall`) default-deny outbound policy
+     *   with explicit allow rules ONLY for Loopback, active VPN server endpoint IPs, KeepConnect core binaries,
+     *   DHCP, and (optionally) local LAN subnets — guaranteeing zero IP/DNS leaks if the tunnel drops.
+     * - Without Admin rights: records active guard state so if the core crashes unexpectedly, Windows System Proxy
+     *   is locked to blackhole `127.0.0.1:9` instead of leaking unencrypted traffic.
+     */
+    fun engageKillSwitch(
+        allowedServerIps: List<String> = emptyList(),
+        allowLan: Boolean = true
+    ): Pair<Boolean, String> {
+        if (!isWindowsOs) return false to "Kill Switch is Windows-only"
+        if (!isRunningAsAdmin()) {
+            isKillSwitchActive = true
+            runCatching { AppPaths.killSwitchGuardFile.writeText("proxy-only", Charsets.UTF_8) }
+            AppLogger.info("KillSwitch", "Proxy-Level Kill Switch armed (run as Admin for kernel WFP Firewall Kill Switch)")
+            return true to "Kill Switch armed (Proxy Guard — Elevate Admin for WFP Firewall)"
+        }
+        return try {
+            // Write guard flag first so crash/power-loss always recovers cleanly on next launch
+            AppPaths.killSwitchGuardFile.parentFile?.mkdirs()
+            AppPaths.killSwitchGuardFile.writeText("wfp-firewall", Charsets.UTF_8)
+            clearKillSwitchFirewallRulesOnly()
+
+            // 1. Allow Loopback & DHCP
+            runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}Loopback", "dir=out", "action=allow", "remoteip=127.0.0.0/8,::1", "profile=any")
+            runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}DHCP", "dir=out", "action=allow", "protocol=UDP", "localport=68", "remoteport=67", "profile=any")
+
+            // 2. Allow LAN subnets if Bypass Domestic & LAN / LAN Share is enabled
+            if (allowLan) {
+                runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}LAN", "dir=out", "action=allow", "remoteip=192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,169.254.0.0/16", "profile=any")
+            }
+
+            // 3. Allow VPN tunnel virtual subnets (Wintun / Sing-box / OpenVPN)
+            runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}TUN", "dir=out", "action=allow", "localip=172.19.0.0/16,172.16.0.0/16,10.8.0.0/16", "profile=any")
+
+            // 4. Allow active VPN server IPs
+            val validIps = allowedServerIps.map { it.trim() }.filter { it.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) }.distinct()
+            if (validIps.isNotEmpty()) {
+                runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}Server", "dir=out", "action=allow", "remoteip=${validIps.joinToString(",")}", "profile=any")
+            }
+
+            // 5. Allow KeepConnect Pro core binaries so encrypted tunnel handshakes & reconnects succeed
+            val coreBins = mutableListOf<File>()
+            AppPaths.coresDir.walkTopDown()
+                .filter { it.isFile && it.extension.equals("exe", ignoreCase = true) }
+                .take(16)
+                .forEach { coreBins.add(it) }
+            ProcessHandle.current().info().command().orElse("").takeIf { it.endsWith(".exe", true) }?.let {
+                val f = File(it)
+                if (f.isFile) coreBins.add(f)
+            }
+            coreBins.distinctBy { it.absolutePath.lowercase() }.forEachIndexed { idx, exe ->
+                runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}Core_$idx", "dir=out", "action=allow", "program=${exe.absolutePath}", "profile=any")
+            }
+
+            // 6. Engage WFP Default-Deny Outbound Policy (Zero-Leak Lock)
+            val locked = runNetshSilent("advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,blockoutbound")
+            if (!locked) {
+                disengageKillSwitch()
+                return false to "Could not activate Windows Firewall Kill Switch"
+            }
+            isKillSwitchActive = true
+            AppLogger.success("KillSwitch", "WFP Firewall Kill Switch ENGAGED (zero-leak outbound lock active)")
+            true to "Windows Firewall Kill Switch active (Zero-Leak)"
+        } catch (e: Throwable) {
+            disengageKillSwitch()
+            false to "Kill Switch error: ${e.message}"
+        }
+    }
+
+    /**
+     * Engages non-admin blackhole proxy lock on unexpected core crash when Kill Switch is enabled.
+     */
+    fun engageProxyBlackholeGuard() {
+        if (!isWindowsOs) return
+        try {
+            backupCurrentProxyIfNeeded()
+            Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 1)
+            Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyServer", "127.0.0.1:9")
+            notifyWinInetChanged()
+            AppLogger.warn("KillSwitch", "Core dropped unexpectedly -> Proxy Blackhole Kill Switch locked traffic to prevent leak")
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun disengageKillSwitch(): Boolean {
+        if (!isWindowsOs) return false
+        isKillSwitchActive = false
+        val hadGuard = AppPaths.killSwitchGuardFile.isFile
+        val mode = runCatching { if (hadGuard) AppPaths.killSwitchGuardFile.readText(Charsets.UTF_8).trim() else "" }.getOrDefault("")
+        if (isRunningAsAdmin() && (mode == "wfp-firewall" || !hadGuard)) {
+            runNetshSilent("advfirewall", "set", "allprofiles", "firewallpolicy", "blockinbound,allowoutbound")
+            clearKillSwitchFirewallRulesOnly()
+        }
+        runCatching { AppPaths.killSwitchGuardFile.delete() }
+        if (hadGuard) {
+            AppLogger.info("KillSwitch", "Kill Switch disengaged cleanly (normal outbound traffic restored)")
+        }
+        return true
+    }
+
+    fun recoverOrphanedKillSwitchOnStartup() {
+        if (!isWindowsOs) return
+        if (AppPaths.killSwitchGuardFile.isFile) {
+            AppLogger.warn("KillSwitch", "Recovering orphaned Kill Switch state from previous session...")
+            disengageKillSwitch()
+        }
+    }
+
+    private fun clearKillSwitchFirewallRulesOnly() {
+        val names = listOf("Loopback", "DHCP", "LAN", "TUN", "Server") + (0..18).map { "Core_$it" }
+        names.forEach { suffix ->
+            runNetshSilent("advfirewall", "firewall", "delete", "rule", "name=${KS_RULE_PREFIX}$suffix")
+        }
+    }
+}

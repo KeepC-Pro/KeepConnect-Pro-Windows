@@ -1,0 +1,557 @@
+package com.keepconnect.pro.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.keepconnect.pro.ui.theme.LocalKeepPalette
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Reusable sculpted 3D icon badge placed naturally beside every section title.
+ */
+@Composable
+fun SectionIconBadge(
+    icon: ImageVector,
+    accent: Color,
+    size: Dp = 32.dp,
+    iconSize: Dp = 18.dp,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.26f), accent.copy(alpha = 0.08f))
+                )
+            )
+            .border(
+                width = 0.9.dp,
+                brush = Brush.verticalGradient(listOf(accent.copy(alpha = 0.72f), accent.copy(alpha = 0.20f))),
+                shape = shape
+            )
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/**
+ * Unified Section Header with a natural icon right beside the title + optional subtitle and trailing actions.
+ */
+@Composable
+fun SectionHeaderRow(
+    title: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    subtitle: String = "",
+    icon: ImageVector? = null,
+    customIcon: (@Composable () -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null
+) {
+    val p = LocalKeepPalette.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (customIcon != null) {
+                customIcon()
+            } else if (icon != null) {
+                SectionIconBadge(icon = icon, accent = accent)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = p.textPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        color = p.textMuted,
+                        fontSize = 11.2.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        if (trailing != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                content = trailing
+            )
+        }
+    }
+}
+
+// ==================== Authentic Vector Brand Icons (3D Multi-Layer) ====================
+
+/**
+ * Authentic Firefox emblem: 3D indigo-violet globe wrapped by a glowing orange-gold-crimson fox tail & ear silhouette.
+ */
+@Composable
+fun FirefoxBrandIcon(
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val c = Offset(w * 0.50f, h * 0.52f)
+        val r = this.size.minDimension * 0.45f
+
+        // 1. Deep purple-blue Mozilla globe
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF8B5CF6), Color(0xFF4F46E5), Color(0xFF1E1B4B)),
+                center = Offset(c.x - r * 0.16f, c.y - r * 0.18f),
+                radius = r * 1.15f
+            ),
+            radius = r * 0.72f,
+            center = Offset(c.x + r * 0.04f, c.y + r * 0.02f)
+        )
+
+        // Subtle globe continents sheen
+        drawArc(
+            color = Color(0xFF38BDF8).copy(alpha = 0.38f),
+            startAngle = 195f,
+            sweepAngle = 105f,
+            useCenter = false,
+            topLeft = Offset(c.x - r * 0.48f, c.y - r * 0.46f),
+            size = Size(r * 1.05f, r * 0.92f),
+            style = Stroke(width = r * 0.14f, cap = StrokeCap.Round)
+        )
+
+        // 2. Sweeping fiery fox tail wrapping bottom-left to top-right
+        val outerFlame = Path().apply {
+            moveTo(c.x + r * 0.62f, c.y - r * 0.62f)
+            cubicTo(
+                c.x + r * 1.06f, c.y - r * 0.08f,
+                c.x + r * 0.84f, c.y + r * 0.96f,
+                c.x - r * 0.06f, c.y + r * 0.94f
+            )
+            cubicTo(
+                c.x - r * 0.94f, c.y + r * 0.90f,
+                c.x - r * 1.08f, c.y - r * 0.12f,
+                c.x - r * 0.42f, c.y - r * 0.78f
+            )
+            // Fox ear peak
+            cubicTo(
+                c.x - r * 0.24f, c.y - r * 0.96f,
+                c.x - r * 0.04f, c.y - r * 0.76f,
+                c.x - r * 0.06f, c.y - r * 0.50f
+            )
+            // Snout curving inward toward globe
+            cubicTo(
+                c.x + r * 0.20f, c.y - r * 0.48f,
+                c.x + r * 0.34f, c.y - r * 0.34f,
+                c.x + r * 0.22f, c.y - r * 0.18f
+            )
+            cubicTo(
+                c.x - r * 0.06f, c.y - r * 0.24f,
+                c.x - r * 0.36f, c.y - r * 0.08f,
+                c.x - r * 0.32f, c.y + r * 0.24f
+            )
+            cubicTo(
+                c.x - r * 0.26f, c.y + r * 0.56f,
+                c.x + r * 0.26f, c.y + r * 0.60f,
+                c.x + r * 0.48f, c.y + r * 0.22f
+            )
+            cubicTo(
+                c.x + r * 0.66f, c.y - r * 0.08f,
+                c.x + r * 0.56f, c.y - r * 0.42f,
+                c.x + r * 0.62f, c.y - r * 0.62f
+            )
+            close()
+        }
+
+        drawPath(
+            path = outerFlame,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFFE047), Color(0xFFFF8A1E), Color(0xFFFF3B30), Color(0xFFD91E63)),
+                start = Offset(c.x - r * 0.7f, c.y - r * 0.9f),
+                end = Offset(c.x + r * 0.8f, c.y + r * 0.85f)
+            )
+        )
+
+        // 3. Golden inner flame highlight along fox head & tail crest
+        drawArc(
+            brush = Brush.linearGradient(listOf(Color(0xFFFFF59D), Color(0xFFFFA726), Color.Transparent)),
+            startAngle = 110f,
+            sweepAngle = 145f,
+            useCenter = false,
+            topLeft = Offset(c.x - r * 0.84f, c.y - r * 0.84f),
+            size = Size(r * 1.68f, r * 1.68f),
+            style = Stroke(width = r * 0.13f, cap = StrokeCap.Round)
+        )
+    }
+}
+
+/**
+ * Authentic Opera 3D crimson "O" ring emblem with inner depth shadow & specular top rim.
+ */
+@Composable
+fun OperaBrandIcon(
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val r = this.size.minDimension * 0.44f
+
+        // Outer crimson O body
+        drawCircle(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFFFF3B4E), Color(0xFFDC143C), Color(0xFF990A24)),
+                startY = c.y - r,
+                endY = c.y + r
+            ),
+            radius = r,
+            center = c
+        )
+
+        // Secondary right-side 3D bevel crescent
+        drawArc(
+            brush = Brush.verticalGradient(listOf(Color(0xFFFF6B7A), Color(0xFF7F091B))),
+            startAngle = -65f,
+            sweepAngle = 135f,
+            useCenter = false,
+            topLeft = Offset(c.x - r * 0.82f, c.y - r * 0.82f),
+            size = Size(r * 1.64f, r * 1.64f),
+            style = Stroke(width = r * 0.24f, cap = StrokeCap.Round)
+        )
+
+        // Inner sculpted oval cutout (dark core + highlight rim)
+        val innerW = r * 0.78f
+        val innerH = r * 1.24f
+        drawOval(
+            color = Color(0xFF0E0B1A),
+            topLeft = Offset(c.x - innerW / 2f, c.y - innerH / 2f),
+            size = Size(innerW, innerH)
+        )
+        drawOval(
+            brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.25f), Color(0xFF5C0615))),
+            topLeft = Offset(c.x - innerW / 2f, c.y - innerH / 2f),
+            size = Size(innerW, innerH),
+            style = Stroke(width = 1.2.dp.toPx())
+        )
+    }
+}
+
+/**
+ * Authentic Aether MASQUE quantum orbital emblem (3D intersecting rings + luminous core).
+ */
+@Composable
+fun AetherBrandIcon(
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val r = this.size.minDimension * 0.44f
+
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF22D3EE).copy(alpha = 0.32f), Color(0xFF312E81).copy(alpha = 0.22f), Color.Transparent),
+                center = c,
+                radius = r * 1.15f
+            ),
+            radius = r * 1.15f,
+            center = c
+        )
+
+        val ringStroke = Stroke(width = (r * 0.14f).coerceAtLeast(1.6.dp.toPx()), cap = StrokeCap.Round)
+        for (deg in listOf(-32f, 32f, 90f)) {
+            rotate(degrees = deg, pivot = c) {
+                drawOval(
+                    brush = Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFFA855F7), Color(0xFF38BDF8))),
+                    topLeft = Offset(c.x - r * 0.92f, c.y - r * 0.42f),
+                    size = Size(r * 1.84f, r * 0.84f),
+                    style = ringStroke
+                )
+            }
+        }
+
+        drawCircle(
+            brush = Brush.radialGradient(listOf(Color.White, Color(0xFF22D3EE), Color(0xFF0284C7)), center = c, radius = r * 0.34f),
+            radius = r * 0.32f,
+            center = c
+        )
+    }
+}
+
+/**
+ * Authentic Serverless Anti-DPI emblem: golden sculpted shield with fragmented TLS wave bars.
+ */
+@Composable
+fun ServerlessAntiDpiIcon(
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val shield = Path().apply {
+            moveTo(w * 0.50f, h * 0.08f)
+            lineTo(w * 0.86f, h * 0.22f)
+            lineTo(w * 0.82f, h * 0.58f)
+            cubicTo(w * 0.78f, h * 0.78f, w * 0.62f, h * 0.88f, w * 0.50f, h * 0.94f)
+            cubicTo(w * 0.38f, h * 0.88f, w * 0.22f, h * 0.78f, w * 0.18f, h * 0.58f)
+            lineTo(w * 0.14f, h * 0.22f)
+            close()
+        }
+        drawPath(
+            path = shield,
+            brush = Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFB45309)))
+        )
+        drawPath(
+            path = shield,
+            color = Color.White.copy(alpha = 0.5f),
+            style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round)
+        )
+        // Fragmented packet bars inside shield
+        val barStroke = Stroke(width = (w * 0.075f).coerceAtLeast(1.8.dp.toPx()), cap = StrokeCap.Round)
+        drawLine(Color(0xFF1E1306), Offset(w * 0.31f, h * 0.38f), Offset(w * 0.45f, h * 0.38f), strokeWidth = barStroke.width, cap = StrokeCap.Round)
+        drawLine(Color(0xFF1E1306), Offset(w * 0.54f, h * 0.38f), Offset(w * 0.69f, h * 0.38f), strokeWidth = barStroke.width, cap = StrokeCap.Round)
+        drawLine(Color(0xFF1E1306), Offset(w * 0.33f, h * 0.53f), Offset(w * 0.58f, h * 0.53f), strokeWidth = barStroke.width, cap = StrokeCap.Round)
+        drawLine(Color(0xFF1E1306), Offset(w * 0.40f, h * 0.68f), Offset(w * 0.62f, h * 0.68f), strokeWidth = barStroke.width, cap = StrokeCap.Round)
+    }
+}
+
+/**
+ * Authentic Tap Free Config (KeepConfig) emblem: emerald-teal crystal hexagon with glowing lightning bolt.
+ */
+@Composable
+fun KeepConfigBrandIcon(
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val r = this.size.minDimension * 0.45f
+        val hex = Path().apply {
+            for (i in 0 until 6) {
+                val a = (-90.0 + i * 60.0) * (PI / 180.0)
+                val x = c.x + (r * cos(a)).toFloat()
+                val y = c.y + (r * sin(a)).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+        drawPath(
+            path = hex,
+            brush = Brush.linearGradient(listOf(Color(0xFF2DD4BF), Color(0xFF10B981), Color(0xFF0284C7)))
+        )
+        drawPath(
+            path = hex,
+            color = Color.White.copy(alpha = 0.48f),
+            style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round)
+        )
+        val bolt = Path().apply {
+            moveTo(c.x + r * 0.12f, c.y - r * 0.56f)
+            lineTo(c.x - r * 0.34f, c.y + r * 0.08f)
+            lineTo(c.x + r * 0.02f, c.y + r * 0.08f)
+            lineTo(c.x - r * 0.14f, c.y + r * 0.58f)
+            lineTo(c.x + r * 0.36f, c.y - r * 0.08f)
+            lineTo(c.x - r * 0.02f, c.y - r * 0.08f)
+            close()
+        }
+        drawPath(path = bolt, color = Color.White)
+    }
+}
+
+/**
+ * Authentic DNS Tunnel emblem (WhiteDNS / MasterDNS / VayDNS / SlipNet): 3D emerald-cyan mesh globe with packet nodes.
+ */
+@Composable
+fun DnsTunnelBrandIcon(
+    size: Dp = 32.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val r = this.size.minDimension * 0.42f
+
+        drawCircle(
+            brush = Brush.radialGradient(listOf(Color(0xFF10B981).copy(0.32f), Color(0xFF064E3B).copy(0.25f)), center = c, radius = r),
+            radius = r,
+            center = c
+        )
+        val st = Stroke(width = 1.5.dp.toPx())
+        drawCircle(Color(0xFF34D399), radius = r, center = c, style = st)
+        drawOval(
+            color = Color(0xFF22D3EE).copy(alpha = 0.85f),
+            topLeft = Offset(c.x - r * 0.48f, c.y - r),
+            size = Size(r * 0.96f, r * 2f),
+            style = Stroke(width = 1.2.dp.toPx())
+        )
+        drawLine(Color(0xFF34D399), Offset(c.x - r, c.y), Offset(c.x + r, c.y), strokeWidth = 1.2.dp.toPx())
+        // Orbital tunnel packet dots
+        drawCircle(Color(0xFFFDE047), radius = r * 0.18f, center = Offset(c.x - r * 0.62f, c.y - r * 0.45f))
+        drawCircle(Color(0xFF22D3EE), radius = r * 0.18f, center = Offset(c.x + r * 0.64f, c.y + r * 0.42f))
+    }
+}
+
+/**
+ * Authentic OpenVPN emblem: vibrant orange open-arc shield with dark navy central keyhole.
+ */
+@Composable
+fun OpenVpnBrandIcon(
+    size: Dp = 32.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val r = this.size.minDimension * 0.43f
+
+        // Dark navy backing disc
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF1E293B), Color(0xFF0F172A)),
+                center = c,
+                radius = r * 1.05f
+            ),
+            radius = r * 1.05f,
+            center = c
+        )
+
+        // Iconic OpenVPN orange C-arc open at bottom
+        drawArc(
+            brush = Brush.verticalGradient(listOf(Color(0xFFFF9A2E), Color(0xFFEA580C))),
+            startAngle = 128f,
+            sweepAngle = 284f,
+            useCenter = false,
+            topLeft = Offset(c.x - r * 0.80f, c.y - r * 0.80f),
+            size = Size(r * 1.60f, r * 1.60f),
+            style = Stroke(width = (r * 0.34f).coerceAtLeast(3.dp.toPx()), cap = StrokeCap.Round)
+        )
+
+        // Central white/orange keyhole dot + tapered slot
+        drawCircle(
+            color = Color(0xFFFFB24D),
+            radius = r * 0.25f,
+            center = Offset(c.x, c.y - r * 0.05f)
+        )
+        val keyhole = Path().apply {
+            moveTo(c.x - r * 0.11f, c.y + r * 0.06f)
+            lineTo(c.x + r * 0.11f, c.y + r * 0.06f)
+            lineTo(c.x + r * 0.18f, c.y + r * 0.66f)
+            lineTo(c.x - r * 0.18f, c.y + r * 0.66f)
+            close()
+        }
+        drawPath(path = keyhole, color = Color(0xFFFF9A2E))
+    }
+}
+
+/**
+ * Rich 3D Quantum Connect Hub emblem: multi-layered emerald-cyan orbital ring,
+ * 3 illuminated network nodes & luminous central power-link core (replaces plain shield).
+ */
+@Composable
+fun ConnectHubBrandIcon(
+    size: Dp = 22.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val c = Offset(this.size.width / 2f, this.size.height / 2f)
+        val r = this.size.minDimension * 0.44f
+
+        // Soft ambient radial glow
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF10B981).copy(alpha = 0.36f), Color(0xFF0284C7).copy(alpha = 0.18f), Color.Transparent),
+                center = c,
+                radius = r * 1.15f
+            ),
+            radius = r * 1.15f,
+            center = c
+        )
+
+        // Outer 3D gradient ring
+        drawArc(
+            brush = Brush.sweepGradient(listOf(Color(0xFF22D3EE), Color(0xFF10B981), Color(0xFF818CF8), Color(0xFF22D3EE))),
+            startAngle = -55f,
+            sweepAngle = 290f,
+            useCenter = false,
+            topLeft = Offset(c.x - r * 0.86f, c.y - r * 0.86f),
+            size = Size(r * 1.72f, r * 1.72f),
+            style = Stroke(width = (r * 0.22f).coerceAtLeast(1.8.dp.toPx()), cap = StrokeCap.Round)
+        )
+
+        // Inner diagonal orbit arc
+        drawArc(
+            brush = Brush.linearGradient(listOf(Color(0xFF67E8F9), Color(0xFF34D399))),
+            startAngle = 145f,
+            sweepAngle = 150f,
+            useCenter = false,
+            topLeft = Offset(c.x - r * 0.56f, c.y - r * 0.56f),
+            size = Size(r * 1.12f, r * 1.12f),
+            style = Stroke(width = (r * 0.14f).coerceAtLeast(1.3.dp.toPx()), cap = StrokeCap.Round)
+        )
+
+        // 3 Orbital satellite nodes
+        val nodeAngles = listOf(-35.0, 95.0, 215.0)
+        val nodeColors = listOf(Color(0xFFFDE047), Color(0xFF34D399), Color(0xFF38BDF8))
+        nodeAngles.forEachIndexed { idx, deg ->
+            val rad = deg * (PI / 180.0)
+            val pt = Offset(c.x + (r * 0.86f * cos(rad)).toFloat(), c.y + (r * 0.86f * sin(rad)).toFloat())
+            drawCircle(color = nodeColors[idx], radius = (r * 0.17f).coerceAtLeast(1.6.dp.toPx()), center = pt)
+        }
+
+        // Luminous central link core
+        drawCircle(
+            brush = Brush.radialGradient(listOf(Color.White, Color(0xFF34D399), Color(0xFF059669)), center = c, radius = r * 0.36f),
+            radius = r * 0.34f,
+            center = c
+        )
+    }
+}

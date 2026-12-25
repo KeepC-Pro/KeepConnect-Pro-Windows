@@ -1,0 +1,513 @@
+package com.keepconnect.pro.parser
+
+import com.keepconnect.pro.model.AppSettingsState
+import com.keepconnect.pro.model.ConnectionMode
+import com.keepconnect.pro.platform.AppPaths
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Modern Sing-box 1.12 / 1.13+ JSON configuration generator for Windows.
+ * Uses new `dns.servers` (`type` + `server`), `route.rules` actions (`sniff`, `hijack-dns`, `reject`),
+ * `default_domain_resolver`, and native Windows Wintun TUN (`auto_route` + `strict_route`).
+ */
+object SingBoxConfigGenerator {
+
+    fun isRawSingBoxJson(raw: String): Boolean {
+        val t = raw.trim()
+        if (!t.startsWith("{")) return false
+        return runCatching {
+            val root = JSONObject(t)
+            val obs = root.optJSONArray("outbounds") ?: return@runCatching false
+            obs.length() > 0 && obs.getJSONObject(0).has("type") && !obs.getJSONObject(0).has("protocol")
+        }.getOrDefault(false)
+    }
+
+    fun shouldPreferSingBox(cfg: ParsedConfig): Boolean {
+        val p = cfg.protocol.lowercase()
+        return p in setOf("hysteria2", "hy2", "tuic", "tuicv5", "shadowtls")
+    }
+
+    fun generate(
+        rawOrUri: String,
+        settings: AppSettingsState,
+        enableTun: Boolean = settings.connectionMode == ConnectionMode.TUN_VPN,
+        gameProcessNames: List<String> = emptyList(),
+        wgLocalEndpointOverride: String? = null
+    ): String {
+        val trimmed = rawOrUri.trim()
+        if (isRawSingBoxJson(trimmed)) {
+            return trimmed
+        }
+        val cfg = ConfigParser.parse(trimmed)
+            ?: throw IllegalArgumentException("Invalid configuration for Sing-box")
+
+        val root = JSONObject()
+        val listenHost = if (settings.lanShareEnabled) "0.0.0.0" else "127.0.0.1"
+
+        // 1. Log
+        root.put("log", JSONObject().apply {
+            put("level", "warn")
+            put("timestamp", true)
+        })
+
+        // 2. Modern Sing-box 1.12+/1.14 DNS Format (type + server + optional FakeIP & DoH Shield)
+        val domesticIp = settings.domesticDns.trim()
+            .removePrefix("https://").removePrefix("udp://").removePrefix("tcp://")
+            .substringBefore("/").substringBefore(":")
+            .takeIf { it.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) }
+            ?: "8.8.8.8"
+
+        val remoteHost = settings.remoteDns.trim()
+            .removePrefix("https://").removePrefix("udp://").removePrefix("tcp://")
+            .substringBefore("/").substringBefore(":")
+            .ifBlank { "1.1.1.1" }
+
+        root.put("dns", JSONObject().apply {
+            val servers = JSONArray()
+            servers.put(JSONObject().apply {
+                put("tag", "dns-remote")
+                put("type", if (settings.enableDohShield) "https" else "udp")
+                put("server", remoteHost)
+                put("detour", "proxy")
+            })
+            servers.put(JSONObject().apply {
+                put("tag", "dns-direct")
+                put("type", "udp")
+                put("server", domesticIp)
+            })
+            servers.put(JSONObject().apply {
+                put("tag", "dns-local")
+                put("type", "local")
+            })
+            if (settings.enableFakeDns) {
+                servers.put(JSONObject().apply {
+                    put("tag", "dns-fakeip")
+                    put("type", "fakeip")
+                    put("inet4_range", "198.18.0.0/15")
+                    if (settings.enableIpv6) put("inet6_range", "fc00::/18")
+                })
+            }
+            put("servers", servers)
+            val dnsRules = JSONArray()
+            if (settings.bypassIran) {
+                dnsRules.put(JSONObject().apply {
+                    put("domain_suffix", JSONArray().apply { put(".ir"); put("ir") })
+                    put("server", "dns-direct")
+                })
+            }
+            if (settings.enableFakeDns) {
+                dnsRules.put(JSONObject().apply {
+                    put("query_type", JSONArray().apply {
+                        put("A")
+                        if (settings.enableIpv6) put("AAAA")
+                    })
+                    put("server", "dns-fakeip")
+                })
+            }
+            if (dnsRules.length() > 0) {
+                put("rules", dnsRules)
+            }
+            put("final", "dns-remote")
+            put(
+                "strategy",
+                when {
+                    settings.enableIpv6 && settings.preferIpv6 -> "prefer_ipv6"
+                    settings.enableIpv6 -> "prefer_ipv4"
+                    else -> "ipv4_only"
+                }
+            )
+        })
+
+        // 3. Inbounds (No deprecated inbound `sniff` fields)
+        val isGameSplitMode = gameProcessNames.isNotEmpty()
+        val inbounds = JSONArray()
+        if (enableTun) {
+            inbounds.put(JSONObject().apply {
+                put("type", "tun")
+                put("tag", "tun-in")
+                put("interface_name", if (isGameSplitMode) "KeepPing-TUN" else "KeepConnect-TUN")
+                put("address", JSONArray().apply {
+                    put("172.19.0.1/30")
+                    if (settings.enableIpv6 && !isGameSplitMode) put("fdfe:dcba:9876::1/126")
+                })
+                put("mtu", if (isGameSplitMode) 1360 else settings.mtuSize.coerceIn(1280, 1500))
+                put("auto_route", true)
+                put("strict_route", true)
+                put("stack", "mixed")
+            })
+        }
+        inbounds.put(JSONObject().apply {
+            put("type", "mixed")
+            put("tag", "mixed-socks")
+            put("listen", listenHost)
+            put("listen_port", settings.localSocksPort)
+        })
+        if (settings.localHttpPort != settings.localSocksPort) {
+            inbounds.put(JSONObject().apply {
+                put("type", "http")
+                put("tag", "http-in")
+                put("listen", listenHost)
+                put("listen_port", settings.localHttpPort)
+            })
+        }
+        root.put("inbounds", inbounds)
+
+        // 4. Outbounds & Modern Sing-box 1.13+/1.14 WireGuard Endpoints
+        val outbounds = JSONArray()
+        val endpoints = JSONArray()
+        val isMainWg = cfg.protocol.lowercase() in setOf("wireguard", "wg", "amneziawg", "awg")
+        val hasChain = cfg.chainProxyUri.isNotBlank() && ConfigParser.parse(cfg.chainProxyUri) != null
+
+        if (isMainWg) {
+            val wgEp = buildWireGuardEndpoint(cfg, tag = "proxy", wgLocalEndpointOverride = wgLocalEndpointOverride)
+            if (hasChain) wgEp.put("detour", "chain-entry")
+            endpoints.put(wgEp)
+        } else {
+            val mainOb = buildOutbound(cfg, tag = "proxy")
+            if (hasChain) mainOb.put("detour", "chain-entry")
+            outbounds.put(mainOb)
+        }
+        if (hasChain) {
+            ConfigParser.parse(cfg.chainProxyUri)?.let { entryCfg ->
+                if (entryCfg.protocol.lowercase() in setOf("wireguard", "wg", "amneziawg", "awg")) {
+                    endpoints.put(buildWireGuardEndpoint(entryCfg, tag = "chain-entry", wgLocalEndpointOverride = null))
+                } else {
+                    outbounds.put(buildOutbound(entryCfg, tag = "chain-entry"))
+                }
+            }
+        }
+        outbounds.put(JSONObject().apply {
+            put("type", "direct")
+            put("tag", "direct")
+        })
+        if (endpoints.length() > 0) {
+            root.put("endpoints", endpoints)
+        }
+        root.put("outbounds", outbounds)
+
+        // 5. Modern Sing-box 1.12+/1.14 Route Rules with Actions
+        val rules = JSONArray()
+        if (settings.enableSniffing || settings.enableFakeDns) {
+            rules.put(JSONObject().apply {
+                put("action", "sniff")
+            })
+        }
+        if (settings.enableLocalDns || settings.enableFakeDns) {
+            rules.put(JSONObject().apply {
+                put("protocol", "dns")
+                put("action", "hijack-dns")
+            })
+        }
+        rules.put(JSONObject().apply {
+            put("ip_is_private", true)
+            put("outbound", "direct")
+        })
+        val ruleSets = JSONArray()
+        val hasGeoIpIrSrs = AppPaths.singBoxGeoIpIrSrs.isFile && AppPaths.singBoxGeoIpIrSrs.length() > 256L
+        val hasGeoSiteIrSrs = AppPaths.singBoxGeoSiteIrSrs.isFile && AppPaths.singBoxGeoSiteIrSrs.length() > 256L
+        val hasGeoSiteAdsSrs = AppPaths.singBoxGeoSiteAdsSrs.isFile && AppPaths.singBoxGeoSiteAdsSrs.length() > 256L
+
+        if (isGameSplitMode) {
+            // ExitLag-style Per-Process Game Routing: ONLY boosted game processes route through the low-ping proxy!
+            rules.put(JSONObject().apply {
+                put("process_name", JSONArray().apply {
+                    gameProcessNames.distinct().forEach { put(it) }
+                })
+                put("outbound", "proxy")
+            })
+        } else {
+            if (settings.blockQuicUdp443 && cfg.protocol.lowercase() !in setOf("hysteria2", "hy2", "tuic", "tuicv5")) {
+                rules.put(JSONObject().apply {
+                    put("network", "udp")
+                    put("port", 443)
+                    put("action", "reject")
+                })
+            }
+            if (settings.blockAds && hasGeoSiteAdsSrs) {
+                ruleSets.put(JSONObject().apply {
+                    put("tag", "geosite-ads")
+                    put("type", "local")
+                    put("format", "binary")
+                    put("path", AppPaths.singBoxGeoSiteAdsSrs.absolutePath)
+                })
+                rules.put(JSONObject().apply {
+                    put("rule_set", JSONArray().apply { put("geosite-ads") })
+                    put("action", "reject")
+                })
+            }
+            appendCustomSingBoxRules(rules, settings.customBlockRules, action = "reject", outbound = null)
+            appendCustomSingBoxRules(rules, settings.customDirectRules, action = null, outbound = "direct")
+            appendCustomSingBoxRules(rules, settings.customProxyRules, action = null, outbound = "proxy")
+            if (settings.bypassIran) {
+                val irRuleSetTags = JSONArray()
+                if (hasGeoIpIrSrs) {
+                    ruleSets.put(JSONObject().apply {
+                        put("tag", "geoip-ir")
+                        put("type", "local")
+                        put("format", "binary")
+                        put("path", AppPaths.singBoxGeoIpIrSrs.absolutePath)
+                    })
+                    irRuleSetTags.put("geoip-ir")
+                }
+                if (hasGeoSiteIrSrs) {
+                    ruleSets.put(JSONObject().apply {
+                        put("tag", "geosite-ir")
+                        put("type", "local")
+                        put("format", "binary")
+                        put("path", AppPaths.singBoxGeoSiteIrSrs.absolutePath)
+                    })
+                    irRuleSetTags.put("geosite-ir")
+                }
+                if (irRuleSetTags.length() > 0) {
+                    rules.put(JSONObject().apply {
+                        put("rule_set", irRuleSetTags)
+                        put("outbound", "direct")
+                    })
+                }
+                rules.put(JSONObject().apply {
+                    put("domain_suffix", JSONArray().apply {
+                        put(".ir")
+                        put("ir")
+                    })
+                    put("outbound", "direct")
+                })
+            }
+        }
+
+        root.put("route", JSONObject().apply {
+            if (ruleSets.length() > 0) {
+                put("rule_set", ruleSets)
+            }
+            put("rules", rules)
+            put("final", if (isGameSplitMode) "direct" else "proxy")
+            put("default_domain_resolver", "dns-direct")
+            put("auto_detect_interface", true)
+        })
+
+        return root.toString(2)
+    }
+
+    private fun appendCustomSingBoxRules(rules: JSONArray, rawList: String, action: String?, outbound: String?) {
+        val tokens = rawList.split(",", "\n", ";")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("geosite:", true) && !it.startsWith("geoip:", true) }
+        if (tokens.isEmpty()) return
+        val domainSuffix = JSONArray()
+        val ipCidr = JSONArray()
+        for (t in tokens) {
+            val clean = t.removePrefix("domain:").removePrefix("full:").trim()
+            val isIp = clean.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}(/\\d{1,2})?$")) || clean.contains(":")
+            if (isIp) {
+                ipCidr.put(if (clean.contains("/")) clean else "$clean/32")
+            } else if (clean.isNotBlank()) {
+                domainSuffix.put(clean)
+            }
+        }
+        if (domainSuffix.length() > 0) {
+            rules.put(JSONObject().apply {
+                put("domain_suffix", domainSuffix)
+                if (action != null) put("action", action) else if (outbound != null) put("outbound", outbound)
+            })
+        }
+        if (ipCidr.length() > 0) {
+            rules.put(JSONObject().apply {
+                put("ip_cidr", ipCidr)
+                if (action != null) put("action", action) else if (outbound != null) put("outbound", outbound)
+            })
+        }
+    }
+
+    private fun buildWireGuardEndpoint(
+        cfg: ParsedConfig,
+        tag: String,
+        wgLocalEndpointOverride: String?
+    ): JSONObject {
+        val (peerHost, peerPort) = if (!wgLocalEndpointOverride.isNullOrBlank() && wgLocalEndpointOverride.contains(":")) {
+            wgLocalEndpointOverride.substringBeforeLast(":") to (wgLocalEndpointOverride.substringAfterLast(":").toIntOrNull() ?: cfg.port)
+        } else {
+            cfg.server to cfg.port
+        }
+        return JSONObject().apply {
+            put("type", "wireguard")
+            put("tag", tag)
+            put("address", JSONArray().apply {
+                cfg.wgLocalAddress.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach {
+                    put(if (it.contains("/")) it else "$it/32")
+                }
+            })
+            put("private_key", ConfigParser.normalizeWgKey(cfg.uuid))
+            put("mtu", cfg.wgMtu.coerceIn(1280, 1500))
+            put("peers", JSONArray().apply {
+                put(JSONObject().apply {
+                    put("address", peerHost)
+                    put("port", peerPort)
+                    put("public_key", ConfigParser.normalizeWgKey(cfg.publicKey))
+                    if (cfg.wgPresharedKey.isNotBlank()) {
+                        put("pre_shared_key", ConfigParser.normalizeWgKey(cfg.wgPresharedKey))
+                    }
+                    put("allowed_ips", JSONArray().apply { put("0.0.0.0/0") })
+                    if (cfg.wgReserved.isNotBlank()) {
+                        val nums = cfg.wgReserved.split(",").mapNotNull { it.trim().toIntOrNull() }
+                        if (nums.size == 3) {
+                            put("reserved", JSONArray().apply { nums.forEach { put(it) } })
+                        }
+                    }
+                })
+            })
+        }
+    }
+
+    private fun buildOutbound(cfg: ParsedConfig, tag: String): JSONObject {
+        val proto = cfg.protocol.lowercase()
+        return when (proto) {
+            "hysteria2", "hy2" -> JSONObject().apply {
+                put("type", "hysteria2")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                put("password", cfg.uuid)
+                put("up_mbps", cfg.hy2UpMbps.coerceAtLeast(10))
+                put("down_mbps", cfg.hy2DownMbps.coerceAtLeast(10))
+                if (cfg.hy2Obfs.equals("salamander", true) && cfg.hy2ObfsPassword.isNotBlank()) {
+                    put("obfs", JSONObject().apply {
+                        put("type", "salamander")
+                        put("password", cfg.hy2ObfsPassword)
+                    })
+                }
+                put("tls", JSONObject().apply {
+                    put("enabled", true)
+                    put("server_name", cfg.sni.ifBlank { cfg.server })
+                    put("insecure", cfg.allowInsecure)
+                    put("alpn", JSONArray().apply { put("h3") })
+                })
+            }
+            "tuic", "tuicv5" -> JSONObject().apply {
+                put("type", "tuic")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                put("uuid", cfg.uuid)
+                put("password", cfg.hy2ObfsPassword.ifBlank { cfg.encryption.takeUnless { it == "none" }.orEmpty() })
+                put("congestion_control", cfg.mode.ifBlank { "bbr" })
+                put("udp_relay_mode", cfg.serviceName.ifBlank { "native" })
+                put("tls", JSONObject().apply {
+                    put("enabled", true)
+                    put("server_name", cfg.sni.ifBlank { cfg.server })
+                    put("insecure", cfg.allowInsecure)
+                    put("alpn", JSONArray().apply { put("h3") })
+                })
+            }
+            "wireguard", "wg", "amneziawg", "awg" -> JSONObject().apply {
+                put("type", "wireguard")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                put("local_address", JSONArray().apply {
+                    cfg.wgLocalAddress.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach {
+                        put(if (it.contains("/")) it else "$it/32")
+                    }
+                })
+                put("private_key", ConfigParser.normalizeWgKey(cfg.uuid))
+                put("peer_public_key", ConfigParser.normalizeWgKey(cfg.publicKey))
+                if (cfg.wgPresharedKey.isNotBlank()) {
+                    put("pre_shared_key", ConfigParser.normalizeWgKey(cfg.wgPresharedKey))
+                }
+                put("mtu", cfg.wgMtu.coerceIn(1280, 1500))
+            }
+            "shadowsocks", "ss" -> JSONObject().apply {
+                put("type", "shadowsocks")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                put("method", cfg.encryption.ifBlank { "chacha20-ietf-poly1305" })
+                put("password", cfg.uuid)
+            }
+            "socks", "socks5" -> JSONObject().apply {
+                put("type", "socks")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                if (cfg.uuid.isNotBlank()) put("username", cfg.uuid)
+                if (cfg.encryption.isNotBlank() && cfg.encryption != "none") put("password", cfg.encryption)
+            }
+            "http" -> JSONObject().apply {
+                put("type", "http")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                if (cfg.uuid.isNotBlank()) put("username", cfg.uuid)
+                if (cfg.encryption.isNotBlank() && cfg.encryption != "none") put("password", cfg.encryption)
+            }
+            "trojan" -> JSONObject().apply {
+                put("type", "trojan")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                put("password", cfg.uuid)
+                attachSingBoxTlsAndTransport(this, cfg)
+            }
+            "vmess" -> JSONObject().apply {
+                put("type", "vmess")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                put("uuid", cfg.uuid)
+                put("security", cfg.encryption.ifBlank { "auto" })
+                put("alter_id", 0)
+                attachSingBoxTlsAndTransport(this, cfg)
+            }
+            else -> JSONObject().apply {
+                put("type", "vless")
+                put("tag", tag)
+                put("server", cfg.server)
+                put("server_port", cfg.port)
+                put("uuid", cfg.uuid)
+                if (cfg.flow.isNotBlank()) put("flow", cfg.flow)
+                attachSingBoxTlsAndTransport(this, cfg)
+            }
+        }
+    }
+
+    private fun attachSingBoxTlsAndTransport(target: JSONObject, cfg: ParsedConfig) {
+        val sec = cfg.security.lowercase()
+        if (sec == "tls" || sec == "reality") {
+            target.put("tls", JSONObject().apply {
+                put("enabled", true)
+                put("server_name", cfg.sni.ifBlank { cfg.host.ifBlank { cfg.server } })
+                put("insecure", cfg.allowInsecure)
+                if (cfg.fingerPrint.isNotBlank()) {
+                    put("utls", JSONObject().apply {
+                        put("enabled", true)
+                        put("fingerprint", cfg.fingerPrint)
+                    })
+                }
+                if (sec == "reality") {
+                    put("reality", JSONObject().apply {
+                        put("enabled", true)
+                        put("public_key", cfg.publicKey)
+                        put("short_id", cfg.shortId)
+                    })
+                }
+            })
+        }
+        when (cfg.networkType.lowercase()) {
+            "ws" -> target.put("transport", JSONObject().apply {
+                put("type", "ws")
+                put("path", cfg.path.ifBlank { "/" })
+                if (cfg.host.isNotBlank()) {
+                    put("headers", JSONObject().apply { put("Host", cfg.host) })
+                }
+            })
+            "grpc" -> target.put("transport", JSONObject().apply {
+                put("type", "grpc")
+                put("service_name", cfg.serviceName)
+            })
+            "httpupgrade" -> target.put("transport", JSONObject().apply {
+                put("type", "httpupgrade")
+                put("path", cfg.path.ifBlank { "/" })
+                if (cfg.host.isNotBlank()) put("host", cfg.host)
+            })
+        }
+    }
+}

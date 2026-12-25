@@ -1,0 +1,37 @@
+# Build & distribution outputs
+build/
+dist/
+out/
+.gradle/
+.kotlin/
+
+# IDE & OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Crash dumps & logs
+hs_err_pid*.log
+replay_pid*.log
+*.log
+
+# Private keys, secrets & local configuration (NEVER commit!)
+local_private.properties
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+*private-key*
+*secret-key*
+.gnupg/
+
+# Temporary archives & binary installers
+*.exe
+*.msi
+*.zip
+*.sig
+!public-key.asc

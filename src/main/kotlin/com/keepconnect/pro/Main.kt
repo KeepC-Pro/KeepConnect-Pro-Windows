@@ -1,0 +1,899 @@
+package com.keepconnect.pro
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Article
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Masks
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Router
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Notification
+import androidx.compose.ui.window.Tray
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberTrayState
+import androidx.compose.ui.window.rememberWindowState
+import com.keepconnect.pro.engine.AppUpdaterManager
+import com.keepconnect.pro.engine.SubscriptionAndVipManager
+import com.keepconnect.pro.engine.TunnelOrchestrator
+import com.keepconnect.pro.engine.WindowsPushNotificationManager
+import com.keepconnect.pro.model.AppLanguage
+import com.keepconnect.pro.model.ConnectionMode
+import com.keepconnect.pro.model.ConnectionStatus
+import com.keepconnect.pro.model.DesktopTab
+import com.keepconnect.pro.model.ThemeMode
+import com.keepconnect.pro.platform.AppLogger
+import com.keepconnect.pro.platform.AppPaths
+import com.keepconnect.pro.platform.WindowsSystemIntegration
+import com.keepconnect.pro.storage.AppRepository
+import com.keepconnect.pro.ui.components.AetherBrandIcon
+import com.keepconnect.pro.ui.components.ConnectHubBrandIcon
+import com.keepconnect.pro.ui.components.DesktopToastHost
+import com.keepconnect.pro.ui.components.DesktopToastManager
+import com.keepconnect.pro.ui.components.DnsTunnelBrandIcon
+import com.keepconnect.pro.ui.components.OpenVpnBrandIcon
+import com.keepconnect.pro.ui.components.SculptedButton
+import com.keepconnect.pro.ui.screens.AboutScreen
+import com.keepconnect.pro.ui.screens.AetherStudioScreen
+import com.keepconnect.pro.ui.screens.CoresScreen
+import com.keepconnect.pro.ui.screens.DashboardScreen
+import com.keepconnect.pro.ui.screens.DnsTunnelStudioScreen
+import com.keepconnect.pro.ui.screens.FreeHubScreen
+import com.keepconnect.pro.ui.screens.GameBoosterScreen
+import com.keepconnect.pro.ui.screens.LogsScreen
+import com.keepconnect.pro.ui.screens.OpenVpnStudioScreen
+import com.keepconnect.pro.ui.screens.ScannerStudioScreen
+import com.keepconnect.pro.ui.screens.ServersScreen
+import com.keepconnect.pro.ui.screens.SettingsDesktopScreen
+import com.keepconnect.pro.ui.screens.SniSpoofingScreen
+import com.keepconnect.pro.ui.theme.KeepConnectDesktopTheme
+import com.keepconnect.pro.ui.theme.KeepDesktopBackdrop
+import com.keepconnect.pro.ui.theme.LocalKeepPalette
+import com.keepconnect.pro.ui.theme.tr
+import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.net.URI
+import javax.imageio.ImageIO
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+fun main(args: Array<String>) {
+    AppPaths.ensureBundledAssetsExtracted()
+    AppPaths.cleanOldTempAndLogFiles(AppRepository.settings.value.autoCleanOldLogsDays)
+    WindowsSystemIntegration.recoverOrphanedKillSwitchOnStartup()
+    WindowsSystemIntegration.recoverOrphanedSystemProxyOnStartup()
+    AppLogger.success("App", "KeepConnect Pro Windows v1.2.0 initialized (Data: ${AppPaths.appDataDir.absolutePath})")
+
+    Runtime.getRuntime().addShutdownHook(Thread {
+        WindowsPushNotificationManager.stopBackgroundPolling()
+        TunnelOrchestrator.shutdownSynchronouslyOnExit()
+    })
+
+    val startMinimized = args.any { it.equals("--minimized", ignoreCase = true) }
+
+    application {
+        val settings by AppRepository.settings.collectAsState()
+        val live by TunnelOrchestrator.liveState.collectAsState()
+        var isWindowOpen by remember { mutableStateOf(!startMinimized) }
+        var showCloseConfirmDialog by remember { mutableStateOf(false) }
+        var isAwtMinimized by remember { mutableStateOf(false) }
+        var activeTab by remember { mutableStateOf(DesktopTab.DASHBOARD) }
+        val trayState = rememberTrayState()
+
+        LaunchedEffect(Unit) {
+            WindowsPushNotificationManager.setOnNewMessageListener { msg ->
+                DesktopToastManager.show("🔔 ${msg.title}: ${msg.body.lineSequence().firstOrNull().orEmpty()}")
+                runCatching {
+                    trayState.sendNotification(Notification(msg.title, msg.body, Notification.Type.Info))
+                }
+            }
+            WindowsPushNotificationManager.startBackgroundPolling()
+            if (settings.autoUpdateSubsOnStart) {
+                val subs = AppRepository.subscriptions.value.filter { it.enabled }
+                subs.forEach { sub ->
+                    runCatching { SubscriptionAndVipManager.refreshSubscription(sub, 0) }
+                }
+            }
+        }
+
+        val appIconPainter = remember {
+            runCatching {
+                val stream = object {}.javaClass.getResourceAsStream("/app_icon.png")
+                if (stream != null) BitmapPainter(ImageIO.read(stream).toComposeImageBitmap()) else null
+            }.getOrNull()
+        }
+
+        val windowState = rememberWindowState(
+            size = DpSize(1280.dp, 820.dp),
+            position = WindowPosition(Alignment.Center)
+        )
+
+        // Native Windows System Tray Icon & Context Menu
+        if (appIconPainter != null) {
+            Tray(
+                state = trayState,
+                icon = appIconPainter,
+                tooltip = buildString {
+                    append("KeepConnect Pro — ")
+                    append(if (live.status == ConnectionStatus.CONNECTED) "Connected (${live.activeServer?.name ?: ""})" else "Disconnected")
+                },
+                onAction = { isWindowOpen = true },
+                menu = {
+                    Item(if (isWindowOpen) "Hide Window" else "Open KeepConnect Pro") {
+                        isWindowOpen = !isWindowOpen
+                    }
+                    Separator()
+                    Item(if (live.status == ConnectionStatus.CONNECTED) "Disconnect VPN" else "Quick Connect") {
+                        TunnelOrchestrator.toggleConnection()
+                    }
+                    Item("Switch to Next Server") {
+                        TunnelOrchestrator.switchToNextServer()
+                    }
+                    Separator()
+                    Item("Mode: Windows System Proxy") {
+                        AppRepository.updateSettings { it.copy(connectionMode = ConnectionMode.SYSTEM_PROXY) }
+                    }
+                    Item("Mode: Full TUN VPN (Admin)") {
+                        AppRepository.updateSettings { it.copy(connectionMode = ConnectionMode.TUN_VPN) }
+                    }
+                    Item("Mode: Local Proxy Port Only") {
+                        AppRepository.updateSettings { it.copy(connectionMode = ConnectionMode.PROXY_ONLY) }
+                    }
+                    Separator()
+                    Item("Quit KeepConnect Pro") {
+                        TunnelOrchestrator.shutdownSynchronouslyOnExit()
+                        exitApplication()
+                    }
+                }
+            )
+        }
+
+        if (isWindowOpen) {
+            val isEffectivelyMinimized = windowState.isMinimized || isAwtMinimized
+            Window(
+                onCloseRequest = {
+                    showCloseConfirmDialog = true
+                },
+                state = windowState,
+                title = when {
+                    isEffectivelyMinimized -> "KeepConnect Pro ${AppUpdaterManager.APP_VERSION_NAME} • Minimized"
+                    live.status == ConnectionStatus.CONNECTED -> "KeepConnect Pro ${AppUpdaterManager.APP_VERSION_NAME} • Connected (${live.activeEngineName})"
+                    else -> "KeepConnect Pro ${AppUpdaterManager.APP_VERSION_NAME}"
+                },
+                icon = appIconPainter,
+                onKeyEvent = { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.isCtrlPressed) {
+                        when (ev.key) {
+                            Key.V -> {
+                                val clipText = runCatching {
+                                    Toolkit.getDefaultToolkit().systemClipboard
+                                        .getData(DataFlavor.stringFlavor) as? String
+                                }.getOrNull().orEmpty()
+                                if (clipText.contains("://") || clipText.trim().startsWith("{")) {
+                                    val count = AppRepository.importConfigsFromText(clipText, "Clipboard")
+                                    if (count > 0) {
+                                        DesktopToastManager.show("Imported $count server(s) via Ctrl+V")
+                                        return@Window true
+                                    }
+                                }
+                                false
+                            }
+                            Key.S -> if (ev.isShiftPressed) {
+                                val decoded = com.keepconnect.pro.platform.GeoAndQrUtils.scanQrFromScreen()
+                                if (!decoded.isNullOrBlank()) {
+                                    val count = AppRepository.importConfigsFromText(decoded, "Screen QR")
+                                    DesktopToastManager.show(
+                                        if (count > 0) "Imported $count config(s) from Screen QR!" else "QR found on screen, but not a valid VPN config",
+                                        error = count == 0
+                                    )
+                                } else {
+                                    DesktopToastManager.show("No QR code visible on screen", error = true)
+                                }
+                                true
+                            } else false
+                            Key.One -> { activeTab = DesktopTab.DASHBOARD; true }
+                            Key.Two -> { activeTab = DesktopTab.SERVERS; true }
+                            Key.Three -> { activeTab = DesktopTab.FREE_HUB; true }
+                            Key.Four -> { activeTab = DesktopTab.AETHER_STUDIO; true }
+                            Key.Five -> { activeTab = DesktopTab.DNS_TUNNEL; true }
+                            Key.Six -> { activeTab = DesktopTab.SNI_SPOOFING; true }
+                            Key.Seven -> { activeTab = DesktopTab.GAME_BOOSTER; true }
+                            Key.Eight -> { activeTab = DesktopTab.SCANNERS; true }
+                            Key.Nine -> { activeTab = DesktopTab.CORES; true }
+                            Key.Zero -> { activeTab = DesktopTab.LOGS; true }
+                            else -> false
+                        }
+                    } else false
+                }
+            ) {
+                window.minimumSize = java.awt.Dimension(1020, 680)
+                val visible = !isEffectivelyMinimized
+
+                androidx.compose.runtime.DisposableEffect(window) {
+                    val listener = java.awt.event.WindowStateListener { ev ->
+                        val minNow = (ev.newState and java.awt.Frame.ICONIFIED) != 0
+                        isAwtMinimized = minNow
+                        WindowsSystemIntegration.applyThemedWindowChrome(
+                            awtWindow = window,
+                            themeMode = AppRepository.settings.value.themeMode,
+                            isConnected = TunnelOrchestrator.liveState.value.status == ConnectionStatus.CONNECTED,
+                            isMinimized = minNow
+                        )
+                    }
+                    window.addWindowStateListener(listener)
+                    onDispose { window.removeWindowStateListener(listener) }
+                }
+
+                LaunchedEffect(settings.themeMode, live.status, isEffectivelyMinimized) {
+                    WindowsSystemIntegration.applyThemedWindowChrome(
+                        awtWindow = window,
+                        themeMode = settings.themeMode,
+                        isConnected = live.status == ConnectionStatus.CONNECTED,
+                        isMinimized = isEffectivelyMinimized
+                    )
+                }
+
+                KeepConnectDesktopTheme(
+                    themeMode = settings.themeMode,
+                    language = settings.language,
+                    windowVisible = visible
+                ) {
+                    KeepDesktopBackdrop(isConnected = live.status == ConnectionStatus.CONNECTED) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (isEffectivelyMinimized) {
+                                        Modifier.background(Color(0x55F59E0B))
+                                    } else Modifier
+                                )
+                        ) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            DesktopNavigationSidebar(
+                                activeTab = activeTab,
+                                appIconPainter = appIconPainter,
+                                onSelectTab = { activeTab = it }
+                            )
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                when (activeTab) {
+                                    DesktopTab.DASHBOARD -> DashboardScreen()
+                                    DesktopTab.SERVERS -> ServersScreen()
+                                    DesktopTab.FREE_HUB -> FreeHubScreen()
+                                    DesktopTab.AETHER_STUDIO -> AetherStudioScreen()
+                                    DesktopTab.DNS_TUNNEL -> DnsTunnelStudioScreen()
+                                    DesktopTab.OPENVPN -> OpenVpnStudioScreen()
+                                    DesktopTab.SNI_SPOOFING -> SniSpoofingScreen()
+                                    DesktopTab.GAME_BOOSTER -> GameBoosterScreen()
+                                    DesktopTab.SCANNERS -> ScannerStudioScreen()
+                                    DesktopTab.CORES -> CoresScreen()
+                                    DesktopTab.LOGS -> LogsScreen()
+                                    DesktopTab.SETTINGS -> SettingsDesktopScreen()
+                                    DesktopTab.ABOUT -> AboutScreen()
+                                }
+                                DesktopToastHost(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(18.dp)
+                                )
+                            }
+                        }
+
+                        if (showCloseConfirmDialog) {
+                            val pDialog = LocalKeepPalette.current
+                            val connectedNow = live.status == ConnectionStatus.CONNECTED
+                            AlertDialog(
+                                onDismissRequest = { showCloseConfirmDialog = false },
+                                title = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        if (appIconPainter != null) {
+                                            Image(
+                                                painter = appIconPainter,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(30.dp).clip(RoundedCornerShape(7.dp))
+                                            )
+                                        }
+                                        Text(
+                                            text = tr("بستن KeepConnect Pro؟", "Close KeepConnect Pro?"),
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 16.sp
+                                        )
+                                    }
+                                },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = if (connectedNow) {
+                                                tr(
+                                                    "اتصال VPN هم‌اکنون فعال است (${live.activeEngineName}). می‌خواهید برنامه کنار ساعت ویندوز (Tray) باز بماند یا کاملاً قطع و بسته شود؟",
+                                                    "VPN is currently connected (${live.activeEngineName}). Do you want to minimize to Windows System Tray or disconnect & exit completely?"
+                                                )
+                                            } else {
+                                                tr(
+                                                    "آیا مطمئن هستید که می‌خواهید برنامه KeepConnect Pro را ببندید؟",
+                                                    "Are you sure you want to close KeepConnect Pro?"
+                                                )
+                                            },
+                                            fontSize = 12.5.sp
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                            SculptedButton(
+                                                text = tr("انتقال به Tray", "Minimize to Tray"),
+                                                height = 36.dp,
+                                                colorStart = pDialog.accentCyan,
+                                                colorEnd = Color(0xFF0284C7),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    showCloseConfirmDialog = false
+                                                    isWindowOpen = false
+                                                }
+                                            )
+                                            SculptedButton(
+                                                text = tr("خروج کامل", "Exit & Disconnect"),
+                                                height = 36.dp,
+                                                colorStart = pDialog.danger,
+                                                colorEnd = Color(0xFFB91C1C),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    showCloseConfirmDialog = false
+                                                    TunnelOrchestrator.shutdownSynchronouslyOnExit()
+                                                    exitApplication()
+                                                }
+                                            )
+                                        }
+                                    }
+                                },
+                                confirmButton = {},
+                                dismissButton = {
+                                    TextButton(onClick = { showCloseConfirmDialog = false }) {
+                                        Text(tr("انصراف", "Cancel"))
+                                    }
+                                }
+                            )
+                        }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopNavigationSidebar(
+    activeTab: DesktopTab,
+    appIconPainter: BitmapPainter?,
+    onSelectTab: (DesktopTab) -> Unit
+) {
+    val p = LocalKeepPalette.current
+    val settings by AppRepository.settings.collectAsState()
+    val live by TunnelOrchestrator.liveState.collectAsState()
+    val pushMessages by WindowsPushNotificationManager.messages.collectAsState()
+    val unreadPush by WindowsPushNotificationManager.unreadCount.collectAsState()
+    val scope = rememberCoroutineScope()
+    var showPushDialog by remember { mutableStateOf(false) }
+    var isRefreshingPush by remember { mutableStateOf(false) }
+    val isAdmin = remember { WindowsSystemIntegration.isRunningAsAdmin() }
+
+    Column(
+        modifier = Modifier
+            .width(236.dp)
+            .fillMaxHeight()
+            .background(p.sidebarBg)
+            .border(width = 0.8.dp, color = p.cardBorder.copy(alpha = 0.5f))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Brand Header with 3D Crystal 'K' App Logo framed right next to KeepConnect Pro
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(p.wellBg)
+                    .border(0.9.dp, p.accentCyan.copy(alpha = 0.38f), RoundedCornerShape(13.dp))
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(p.cardBottom)
+                        .border(0.9.dp, p.accentCyan.copy(alpha = 0.5f), RoundedCornerShape(11.dp))
+                        .padding(2.dp)
+                ) {
+                    if (appIconPainter != null) {
+                        Image(
+                            painter = appIconPainter,
+                            contentDescription = "KeepConnect Pro Logo",
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp))
+                        )
+                    } else {
+                        MiniFlowerLogo(modifier = Modifier.size(34.dp))
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "KeepConnect Pro",
+                        color = p.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = AppUpdaterManager.APP_VERSION_NAME,
+                        color = p.accentCyan,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Box {
+                    IconButton(
+                        onClick = {
+                            showPushDialog = true
+                            WindowsPushNotificationManager.markAllAsRead()
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Notifications,
+                            contentDescription = "Notifications",
+                            tint = if (unreadPush > 0) p.accentGold else p.textMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    if (unreadPush > 0) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(15.dp)
+                                .clip(CircleShape)
+                                .background(p.danger)
+                        ) {
+                            Text(
+                                text = unreadPush.coerceAtMost(9).toString(),
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            SidebarNavItem(
+                title = tr("داشبورد اتصال", "Connect Hub"),
+                customIcon = { ConnectHubBrandIcon(size = 21.dp) },
+                accent = p.emerald,
+                selected = activeTab == DesktopTab.DASHBOARD,
+                onClick = { onSelectTab(DesktopTab.DASHBOARD) }
+            )
+            SidebarNavItem(
+                title = tr("سرورها و اشتراک‌ها", "Servers & Subs"),
+                icon = Icons.Rounded.Dns,
+                accent = p.accentCyan,
+                selected = activeTab == DesktopTab.SERVERS,
+                onClick = { onSelectTab(DesktopTab.SERVERS) }
+            )
+            SidebarNavItem(
+                title = tr("کانفیگ‌یاب و VPN رایگان", "Free Finder & VPN"),
+                icon = Icons.Rounded.AutoAwesome,
+                accent = Color(0xFFFF7139),
+                selected = activeTab == DesktopTab.FREE_HUB,
+                onClick = { onSelectTab(DesktopTab.FREE_HUB) }
+            )
+            SidebarNavItem(
+                title = tr("هسته Aether (MASQUE)", "Aether Studio"),
+                customIcon = { AetherBrandIcon(size = 20.dp) },
+                accent = p.accentCyan,
+                selected = activeTab == DesktopTab.AETHER_STUDIO,
+                onClick = { onSelectTab(DesktopTab.AETHER_STUDIO) }
+            )
+            SidebarNavItem(
+                title = tr("تانل DNS (White/Master/Vay)", "DNS Tunnel Studio"),
+                customIcon = { DnsTunnelBrandIcon(size = 20.dp) },
+                accent = p.emerald,
+                selected = activeTab == DesktopTab.DNS_TUNNEL,
+                onClick = { onSelectTab(DesktopTab.DNS_TUNNEL) }
+            )
+            SidebarNavItem(
+                title = tr("OpenVPN (تونل و گیمینگ)", "OpenVPN Studio"),
+                customIcon = { OpenVpnBrandIcon(size = 20.dp) },
+                accent = Color(0xFFEA580C),
+                selected = activeTab == DesktopTab.OPENVPN,
+                onClick = { onSelectTab(DesktopTab.OPENVPN) }
+            )
+            SidebarNavItem(
+                title = "SNI Spoofing",
+                icon = Icons.Rounded.Masks,
+                accent = p.accentGold,
+                selected = activeTab == DesktopTab.SNI_SPOOFING,
+                onClick = { onSelectTab(DesktopTab.SNI_SPOOFING) }
+            )
+            SidebarNavItem(
+                title = tr("کاهش پینگ بازی", "Game Booster"),
+                icon = Icons.Rounded.SportsEsports,
+                accent = Color(0xFFEC4899),
+                selected = activeTab == DesktopTab.GAME_BOOSTER,
+                onClick = { onSelectTab(DesktopTab.GAME_BOOSTER) }
+            )
+            SidebarNavItem(
+                title = tr("اسکنرها و تست سرعت", "Scanner Studio"),
+                icon = Icons.Rounded.Radar,
+                accent = p.accentAmethyst,
+                selected = activeTab == DesktopTab.SCANNERS,
+                onClick = { onSelectTab(DesktopTab.SCANNERS) }
+            )
+            SidebarNavItem(
+                title = "Check for Update",
+                icon = Icons.Rounded.SystemUpdateAlt,
+                accent = p.accentCyan,
+                selected = activeTab == DesktopTab.CORES,
+                onClick = { onSelectTab(DesktopTab.CORES) }
+            )
+            SidebarNavItem(
+                title = tr("لاگ‌ها", "Logs"),
+                icon = Icons.AutoMirrored.Rounded.Article,
+                accent = p.accentAmethyst,
+                selected = activeTab == DesktopTab.LOGS,
+                onClick = { onSelectTab(DesktopTab.LOGS) }
+            )
+            SidebarNavItem(
+                title = tr("تنظیمات", "Settings"),
+                icon = Icons.Rounded.Settings,
+                accent = p.accentGold,
+                selected = activeTab == DesktopTab.SETTINGS,
+                onClick = { onSelectTab(DesktopTab.SETTINGS) }
+            )
+            SidebarNavItem(
+                title = tr("درباره برنامه", "About"),
+                icon = Icons.Rounded.Info,
+                accent = p.accentCyan,
+                selected = activeTab == DesktopTab.ABOUT,
+                onClick = { onSelectTab(DesktopTab.ABOUT) }
+            )
+        }
+
+        // Bottom Live Status Pill + Quick Theme & Language Toggles
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val connected = live.status == ConnectionStatus.CONNECTED
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (connected) p.emerald.copy(alpha = 0.14f) else p.wellBg)
+                    .border(0.9.dp, if (connected) p.emerald.copy(0.65f) else p.cardBorder.copy(0.5f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(15.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(15.dp)
+                            .clip(CircleShape)
+                            .background((if (connected) p.emerald else p.textMuted).copy(alpha = if (connected) 0.28f else 0.16f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(if (connected) p.emerald else p.textMuted)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (connected) live.activeEngineName else tr("آفلاین", "Offline"),
+                        color = if (connected) p.emerald else p.textMuted,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text(
+                        text = live.activeMode.key,
+                        color = p.textMuted,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                IconButton(onClick = {
+                    val nextTheme = when (settings.themeMode) {
+                        ThemeMode.AURORA_3D -> ThemeMode.DARK
+                        ThemeMode.DARK -> ThemeMode.LIGHT
+                        ThemeMode.LIGHT -> ThemeMode.AURORA_3D
+                    }
+                    AppRepository.updateSettings { it.copy(themeMode = nextTheme) }
+                }) {
+                    val ic = when (settings.themeMode) {
+                        ThemeMode.AURORA_3D -> Icons.Rounded.Hub
+                        ThemeMode.DARK -> Icons.Rounded.DarkMode
+                        ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                    }
+                    Icon(ic, contentDescription = "Switch Theme", tint = p.accentGold, modifier = Modifier.size(20.dp))
+                }
+                IconButton(onClick = {
+                    val nextLang = if (settings.language == AppLanguage.FA) AppLanguage.EN else AppLanguage.FA
+                    AppRepository.updateSettings { it.copy(language = nextLang) }
+                }) {
+                    Icon(Icons.Rounded.Translate, contentDescription = "Switch Language", tint = p.accentCyan, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+
+    if (showPushDialog) {
+        AlertDialog(
+            onDismissRequest = { showPushDialog = false },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Notifications, contentDescription = null, tint = p.accentGold)
+                        Text(tr("اعلانات و اطلاعیه‌های KeepConnect", "KeepConnect Announcements"), fontWeight = FontWeight.Black, fontSize = 15.sp)
+                    }
+                    IconButton(
+                        onClick = {
+                            if (!isRefreshingPush) {
+                                isRefreshingPush = true
+                                scope.launch {
+                                    val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                    val res = WindowsPushNotificationManager.pollNow(port, settings.language == AppLanguage.FA)
+                                    WindowsPushNotificationManager.markAllAsRead()
+                                    isRefreshingPush = false
+                                    DesktopToastManager.show(
+                                        if (res.isNotEmpty()) "Synced ${res.size} new notification(s)" else "Notifications checked"
+                                    )
+                                }
+                            }
+                        },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = p.accentCyan, modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (pushMessages.isEmpty()) {
+                        Text(
+                            text = tr("هنوز اعلانی دریافت نشده است. روی دکمه بروزرسانی کلیک کنید.", "No announcements yet. Click Refresh to check Worker."),
+                            color = p.textMuted,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        pushMessages.forEach { msg ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(p.wellBg)
+                                    .border(0.8.dp, p.accentGold.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(msg.title, color = p.accentGold, fontSize = 13.5.sp, fontWeight = FontWeight.Black)
+                                Text(msg.body, color = p.textPrimary, fontSize = 12.sp)
+                                if (msg.sentAt.isNotBlank()) {
+                                    Text(msg.sentAt, color = p.textMuted, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                }
+                                if (msg.actionUrl.startsWith("https://", true)) {
+                                    TextButton(onClick = {
+                                        runCatching { Desktop.getDesktop().browse(URI(msg.actionUrl)) }
+                                    }) {
+                                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(msg.actionUrl, fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPushDialog = false }) { Text(tr("بستن", "Close")) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SidebarNavItem(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    accent: Color = LocalKeepPalette.current.accentCyan,
+    icon: ImageVector? = null,
+    customIcon: (@Composable () -> Unit)? = null
+) {
+    val p = LocalKeepPalette.current
+    val shape = RoundedCornerShape(13.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) Brush.horizontalGradient(listOf(accent.copy(alpha = 0.24f), p.accentAmethyst.copy(alpha = 0.14f)))
+                else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+            )
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) accent.copy(alpha = 0.68f) else Color.Transparent,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (customIcon != null) {
+            customIcon()
+        } else if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (selected) accent else accent.copy(alpha = 0.72f),
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Text(
+            text = title,
+            color = if (selected) p.textPrimary else p.textMuted,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun MiniFlowerLogo(modifier: Modifier = Modifier) {
+    val p = LocalKeepPalette.current
+    Canvas(modifier = modifier) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val outer = size.minDimension * 0.47f
+        val r = outer * 0.36f
+        // 3D sculpted crystal dome base
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(0xFF3C2880), Color(0xFF170D36), Color(0xFF070412)),
+                center = Offset(c.x - outer * 0.25f, c.y - outer * 0.25f),
+                radius = outer * 1.35f
+            ),
+            radius = outer,
+            center = c
+        )
+        val clipP = Path().apply {
+            addOval(androidx.compose.ui.geometry.Rect(c.x - outer * 0.9f, c.y - outer * 0.9f, c.x + outer * 0.9f, c.y + outer * 0.9f))
+        }
+        clipPath(clipP) {
+            val shadowOff = Offset(0.8.dp.toPx(), 1.0.dp.toPx())
+            val st = Stroke(0.95.dp.toPx())
+            drawCircle(Color.Black.copy(0.48f), radius = r, center = c + shadowOff, style = st)
+            drawCircle(p.accentGold, radius = r, center = c, style = st)
+            for (i in 0 until 6) {
+                val a = i * (PI / 3.0)
+                val pt = Offset(c.x + (r * cos(a)).toFloat(), c.y + (r * sin(a)).toFloat())
+                drawCircle(Color.Black.copy(0.35f), radius = r, center = pt + shadowOff, style = st)
+                drawCircle(
+                    color = if (i % 2 == 0) p.accentCyan else p.accentGold,
+                    radius = r,
+                    center = pt,
+                    style = st
+                )
+            }
+            // Glass dome specular highlight
+            drawOval(
+                brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.Transparent)),
+                topLeft = Offset(c.x - outer * 0.65f, c.y - outer * 0.88f),
+                size = Size(outer * 1.3f, outer * 0.72f)
+            )
+        }
+        drawCircle(
+            brush = Brush.sweepGradient(listOf(p.accentGold, p.accentCyan, p.accentAmethyst, p.accentGold), center = c),
+            radius = outer,
+            center = c,
+            style = Stroke(1.6.dp.toPx())
+        )
+    }
+}

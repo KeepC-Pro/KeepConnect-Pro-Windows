@@ -1,0 +1,80 @@
+{
+  "project": "KeepConnect Pro — Windows Desktop",
+  "organization": "https://github.com/KeepC-Pro",
+  "version": "1.2.0",
+  "license": "GPL-3.0-or-later",
+  "package_languages": [
+    {
+      "language": "Kotlin",
+      "version": "2.3.0 (JVM 21)",
+      "role": "Primary Desktop Application, Compose Multiplatform UI, Tunnel Orchestrator, Protocol Parsers, Scanners, OpenVPN/Firefox/Opera/Serverless Engines, JNA Win32 Integration",
+      "extensions": [".kt", ".kts"]
+    },
+    {
+      "language": "Java / JVM",
+      "version": "OpenJDK 21 / 27 Runtime",
+      "role": "JVM Standard Networking, TLS/JSSE, OkHttp, JSch SSH Tunneling, ZXing QR Engine, JNA WinINet/DWM/WFP Interop",
+      "extensions": [".java", ".jar"]
+    },
+    {
+      "language": "JavaScript",
+      "version": "ES2023 (Cloudflare Workers Runtime)",
+      "role": "Cloudflare Worker Backend (Android HMAC/AES-GCM VIP Fetch, Windows 1-Click Direct Config Fetch, Push Notification Admin API & Panel)",
+      "extensions": [".js"]
+    },
+    {
+      "language": "PowerShell",
+      "version": "Windows PowerShell 5.1+",
+      "role": "Automated Windows Packaging, Multi-Architecture Release Builder, GPG Signing, VPS Manifest Publisher, Windows Firewall / Kill Switch & NIC Optimization",
+      "extensions": [".ps1"]
+    },
+    {
+      "language": "Batchfile",
+      "version": "Windows CMD",
+      "role": "One-Click Launchers, Gradle Wrapper, Architecture-Aware Portable Runners (x64 / x86 / ARM64)",
+      "extensions": [".bat"]
+    },
+    {
+      "language": "Shell",
+      "version": "POSIX sh",
+      "role": "Cross-Platform Gradle Wrapper & CI Automation",
+      "extensions": [".sh"]
+    },
+    {
+      "language": "YAML",
+      "version": "GitHub Actions",
+      "role": "Automated CI/CD Multi-Architecture Build, GPG Signing & GitHub Releases Pipeline",
+      "extensions": [".yml"]
+    },
+    {
+      "language": "JSON & TOML",
+      "version": "Xray 26.x / Sing-box 1.14 / DNS Tunnel Configs",
+      "role": "Dynamic Core Routing, FakeDNS, Fragment, Mux, Rule-Sets (.srs) & DNS Tunnel Configuration Generation",
+      "extensions": [".json", ".toml"]
+    }
+  ],
+  "integrated_native_core_languages": [
+    {
+      "language": "Go",
+      "cores": ["Xray-core", "Sing-box", "Aether (MASQUE/WARP)", "SNI-Spoofing-Go", "V2Fly", "StormDNS", "MasterDnsVPN", "VayDNS", "DNSTT"]
+    },
+    {
+      "language": "Rust",
+      "cores": ["Slipstream Rust (QUIC-over-DNS)"]
+    },
+    {
+      "language": "C / C++",
+      "cores": ["OpenVPN 2.6 + Wintun", "WinDivert 64-bit Packet Driver", "Skia / Skiko DirectX Graphics Engine"]
+    }
+  ],
+  "ui_localizations": [
+    { "code": "en", "name": "English", "direction": "LTR" },
+    { "code": "fa", "name": "Persian (فارسی)", "direction": "RTL" }
+  ],
+  "release_architectures": [
+    "windows-desktop (x64 full bundle)",
+    "windows-x64 (64-bit portable & setup .exe)",
+    "windows-x86 (32-bit compatibility bundle)",
+    "windows-arm64 (native ARM64 bundle with ARM64 JRE & Skiko)"
+  ]
+}
