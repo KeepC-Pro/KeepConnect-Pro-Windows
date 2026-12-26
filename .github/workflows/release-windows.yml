@@ -34,12 +34,15 @@ jobs:
         run: .\scripts\package_github_release.ps1 -SkipGpgSign
 
       - name: Import GPG Key & Sign Release Artifacts (when GPG_PRIVATE_KEY secret is configured)
-        if: ${{ secrets.GPG_PRIVATE_KEY != '' }}
         shell: pwsh
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:GPG_PRIVATE_KEY)) {
+            Write-Host "GPG_PRIVATE_KEY secret not configured; skipping CI GPG signing."
+            exit 0
+          }
           $env:GPG_PRIVATE_KEY | gpg --batch --import
           $rel = "dist\release-v1.2.0"
           Get-ChildItem $rel -File | Where-Object { $_.Extension -in @(".zip",".exe",".txt") } | ForEach-Object {
