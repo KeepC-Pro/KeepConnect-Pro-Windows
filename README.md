@@ -42,7 +42,7 @@ All languages used across this package and its integrated native core ecosystem 
 | **Rust** *(Integrated Core)* | High-Speed QUIC-over-DNS Multipath Tunnel | Slipstream Rust |
 | **C / C++** *(Native Drivers/UI)* | TUN Driver, Kernel Packet Interceptor & GPU Renderer | OpenVPN 2.6 + Wintun, WinDivert64, Skia/Skiko |
 
-**UI Localizations:** `English (LTR)` • `Persian / فارسی (RTL)`
+**UI Localizations:** `English (LTR)` • `Persian / پارسی (RTL)`
 
 ---
 

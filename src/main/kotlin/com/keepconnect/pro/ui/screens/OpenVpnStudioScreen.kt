@@ -23,13 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.UploadFile
@@ -188,7 +188,7 @@ fun OpenVpnStudioScreen() {
                     if (!isAdmin) {
                         SculptedButton(
                             text = tr("اجرا با Admin", "Elevate UAC"),
-                            icon = Icons.Rounded.AdminPanelSettings,
+                            icon = Icons.Rounded.Bolt,
                             height = 36.dp,
                             colorStart = p.accentGold,
                             colorEnd = Color(0xFFD97706),
@@ -315,7 +315,7 @@ fun OpenVpnStudioScreen() {
                 ) {
                     SectionHeaderRow(
                         title = tr("پروفایل‌های OpenVPN (${ovpnServers.size})", "OpenVPN Profiles (${ovpnServers.size})"),
-                        icon = Icons.Rounded.Shield,
+                        icon = Icons.Rounded.Hub,
                         accent = p.accentCyan
                     )
                     Spacer(Modifier.height(10.dp))

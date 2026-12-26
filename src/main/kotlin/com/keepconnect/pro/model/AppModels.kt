@@ -85,7 +85,18 @@ data class ServerNode(
     val totalBytesUsed: Long = 0L,
     val isFavorite: Boolean = false,
     val isVipLocked: Boolean = false
-)
+) {
+    /** True for free / 1-click / built-in KeepConnect configs that must never be copied, exported or shared. */
+    val isExportProtected: Boolean
+        get() = isVipLocked ||
+            subscriptionId.startsWith("kpc_direct_", ignoreCase = true) ||
+            subscriptionId.startsWith("cf_worker_", ignoreCase = true) ||
+            groupName.equals("Built-in Free", ignoreCase = true) ||
+            groupName.equals("FreeFinder", ignoreCase = true) ||
+            groupName.equals("Free Finder", ignoreCase = true) ||
+            groupName.startsWith("KeepConnect •", ignoreCase = true) ||
+            groupName.startsWith("kpc115", ignoreCase = true)
+}
 
 data class SubscriptionSource(
     val id: String = UUID.randomUUID().toString(),
@@ -133,7 +144,7 @@ data class AppSettingsState(
     val customDirectRules: String = "",
     val customProxyRules: String = "",
     val customBlockRules: String = "",
-    val customSubscriptionUserAgent: String = "v2rayN/7.25",
+    val customSubscriptionUserAgent: String = "KeepConnectPro/1.2.0",
     val autoUpdateSubsOnStart: Boolean = false,
     val autoCleanOldLogsDays: Int = 7
 )

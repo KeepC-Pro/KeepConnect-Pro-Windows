@@ -820,8 +820,9 @@ class KeepConnectVerificationTest {
         assertEquals(4, importRes.importedCount)
         val imported = com.keepconnect.pro.storage.AppRepository.servers.value.filter { it.subscriptionId == "kpc_direct_all" }
         assertEquals(4, imported.size)
-        assertTrue(imported.none { it.isVipLocked }, "VIP lock must be completely removed")
-        println("OPENVPN (TUNNELING + GAMING) & 4-PROTOCOL DIRECT FETCH VERIFIED => 4/4 protocols imported with isVipLocked=false")
+        assertTrue(imported.all { it.isExportProtected && it.isVipLocked }, "Free 1-click configs must be protected against copying/exporting")
+        assertTrue(imported.none { it.groupName.contains("kpc115", ignoreCase = true) }, "Group name must not expose domain")
+        println("OPENVPN (TUNNELING + GAMING) & 4-PROTOCOL PROTECTED FETCH VERIFIED => 4/4 protocols imported with isExportProtected=true")
     }
 
     @Test

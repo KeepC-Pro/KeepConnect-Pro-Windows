@@ -220,7 +220,7 @@ object XrayConfigGenerator {
         })
         root.put("outbounds", outbounds)
 
-        // 5. Routing (v2rayN-style Custom Direct / Proxy / Block Rules have highest priority)
+        // 5. Routing (Custom Direct / Proxy / Block Rules have highest priority)
         val rules = JSONArray()
         appendCustomXrayRules(rules, settings.customBlockRules, "block")
         appendCustomXrayRules(rules, settings.customDirectRules, "direct")

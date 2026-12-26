@@ -77,13 +77,16 @@ data class GeoDatabaseState(
     val geoIpReady: Boolean = false,
     val geoIpBytes: Long = 0L,
     val geoIpUpdatedMs: Long = 0L,
+    val geoIpUpToDate: Boolean = false,
     val geoSiteReady: Boolean = false,
     val geoSiteBytes: Long = 0L,
     val geoSiteUpdatedMs: Long = 0L,
+    val geoSiteUpToDate: Boolean = false,
     val singBoxSrsReadyCount: Int = 0,
     val singBoxSrsTotalCount: Int = 3,
     val singBoxSrsBytes: Long = 0L,
     val singBoxSrsUpdatedMs: Long = 0L,
+    val srsUpToDate: Boolean = false,
     val xraySynced: Boolean = false,
     val v2flySynced: Boolean = false,
     val source: GeoDataSource = GeoDataSource.IRAN_RULES,
@@ -99,6 +102,8 @@ data class CoreBinaryStatus(
     val installed: Boolean,
     val version: String,
     val binaryPath: String,
+    val latestVersion: String = "",
+    val upToDate: Boolean = false,
     val isDownloading: Boolean = false,
     val progressPercent: Int = 0,
     val statusNote: String = ""
@@ -271,8 +276,106 @@ object WindowsNativeCoreManager {
                 binaryPath = AppPaths.assetsDir.absolutePath
             )
         )
-        _cores.value = map
+        val prev = _cores.value
+        val merged = linkedMapOf<String, CoreBinaryStatus>()
+        map.forEach { (k, v) ->
+            val old = prev[k]
+            merged[k] = if (old != null) {
+                v.copy(
+                    latestVersion = old.latestVersion,
+                    upToDate = v.installed && old.upToDate,
+                    isDownloading = old.isDownloading,
+                    progressPercent = old.progressPercent,
+                    statusNote = old.statusNote
+                )
+            } else v
+        }
+        _cores.value = merged
         refreshGeoDatabaseStatus()
+    }
+
+    private fun extractVersionSegments(raw: String): List<Int> {
+        val cleaned = raw.trim().removePrefix("v").removePrefix("V")
+        val match = Regex("""\d+(?:\.\d+)+""").find(cleaned)?.value ?: return emptyList()
+        return match.split(".").mapNotNull { it.toIntOrNull() }
+    }
+
+    private fun isVersionAtLeast(installedVer: String, remoteTag: String): Boolean {
+        val a = extractVersionSegments(installedVer)
+        val b = extractVersionSegments(remoteTag)
+        if (a.isEmpty() || b.isEmpty()) return false
+        val len = maxOf(a.size, b.size)
+        for (i in 0 until len) {
+            val av = a.getOrElse(i) { 0 }
+            val bv = b.getOrElse(i) { 0 }
+            if (av != bv) return av > bv
+        }
+        return true
+    }
+
+    private fun saveInstalledTag(coreKey: String, tag: String) {
+        if (tag.isNotBlank() && !tag.equals("latest", ignoreCase = true)) {
+            DesktopPrefs.putString("core_installed_tag_$coreKey", tag.trim())
+        }
+    }
+
+    private fun isCoreAlreadyUpToDate(coreKey: String, remoteTag: String): Boolean {
+        val current = _cores.value[coreKey] ?: return false
+        if (!current.installed || remoteTag.isBlank() || remoteTag.equals("latest", ignoreCase = true)) return false
+        val normRemote = remoteTag.trim().removePrefix("v").removePrefix("V")
+        val savedTag = DesktopPrefs.getString("core_installed_tag_$coreKey", "").trim().removePrefix("v").removePrefix("V")
+        if (savedTag.isNotBlank() && savedTag.equals(normRemote, ignoreCase = true)) return true
+        val curVer = current.version.trim().removePrefix("v").removePrefix("V")
+        if (curVer.equals(normRemote, ignoreCase = true)) return true
+        return isVersionAtLeast(curVer, normRemote)
+    }
+
+    private fun markCoreUpToDate(coreKey: String, remoteTag: String) {
+        saveInstalledTag(coreKey, remoteTag)
+        updateState(coreKey) {
+            it.copy(
+                isDownloading = false,
+                progressPercent = 100,
+                latestVersion = remoteTag,
+                upToDate = true,
+                statusNote = "Up to Date ✓ ($remoteTag)"
+            )
+        }
+        AppLogger.info("CoreUpdater", "$coreKey is already Up to Date ($remoteTag) — skipped download")
+    }
+
+    private fun probeRemoteFileSignature(url: String, activeSocksPort: Int): Pair<Long, String>? {
+        val proxies = buildList {
+            if (activeSocksPort in 1024..65535) {
+                add(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", activeSocksPort)))
+            }
+            add(Proxy.NO_PROXY)
+        }
+        for (proxy in proxies) {
+            try {
+                val client = OkHttpClient.Builder()
+                    .proxy(proxy)
+                    .connectTimeout(8, TimeUnit.SECONDS)
+                    .readTimeout(10, TimeUnit.SECONDS)
+                    .followRedirects(true)
+                    .build()
+                val req = Request.Builder()
+                    .url(url)
+                    .head()
+                    .header("User-Agent", "KeepConnectPro-Windows/1.2")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                        val etag = resp.header("ETag").orEmpty().trim()
+                        val lastMod = resp.header("Last-Modified").orEmpty().trim()
+                        return len to "$etag|$lastMod"
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return null
     }
 
     fun refreshGeoDatabaseStatus() {
@@ -476,6 +579,10 @@ object WindowsNativeCoreManager {
         }
         val releaseObj = JSONObject(jsonText)
         val tagName = releaseObj.optString("tag_name", "latest")
+        if (destExe.isFile && isCoreAlreadyUpToDate(coreKey, tagName)) {
+            markCoreUpToDate(coreKey, tagName)
+            return true
+        }
         val assets = releaseObj.optJSONArray("assets")
         var downloadUrl = ""
         if (assets != null) {
@@ -504,8 +611,17 @@ object WindowsNativeCoreManager {
         destExe.parentFile?.mkdirs()
         tmp.copyTo(destExe, overwrite = true)
         runCatching { tmp.delete() }
+        saveInstalledTag(coreKey, tagName)
         refreshInstalledStatuses()
-        updateState(coreKey) { it.copy(isDownloading = false, progressPercent = 100, statusNote = "Installed $tagName") }
+        updateState(coreKey) {
+            it.copy(
+                isDownloading = false,
+                progressPercent = 100,
+                latestVersion = tagName,
+                upToDate = true,
+                statusNote = "Up to Date ✓ ($tagName)"
+            )
+        }
         AppLogger.success("CoreUpdater", "Installed $coreKey ($tagName) -> ${destExe.absolutePath}")
         return true
     }
@@ -532,6 +648,10 @@ object WindowsNativeCoreManager {
 
         val releaseObj = JSONObject(jsonText)
         val tagName = releaseObj.optString("tag_name", "latest")
+        if (isCoreAlreadyUpToDate(coreKey, tagName)) {
+            markCoreUpToDate(coreKey, tagName)
+            return true
+        }
         val assets = releaseObj.optJSONArray("assets")
         var downloadUrl = ""
         var assetName = ""
@@ -567,9 +687,18 @@ object WindowsNativeCoreManager {
         updateState(coreKey) { it.copy(progressPercent = 95, statusNote = "Extracting binaries...") }
         extractZipSafely(tmpZip, targetDir, flattenExeName, preserveSubdirs)
         runCatching { tmpZip.delete() }
+        saveInstalledTag(coreKey, tagName)
 
         refreshInstalledStatuses()
-        updateState(coreKey) { it.copy(isDownloading = false, progressPercent = 100, statusNote = "Installed $tagName") }
+        updateState(coreKey) {
+            it.copy(
+                isDownloading = false,
+                progressPercent = 100,
+                latestVersion = tagName,
+                upToDate = true,
+                statusNote = "Up to Date ✓ ($tagName)"
+            )
+        }
         AppLogger.success("CoreUpdater", "Successfully installed $coreKey ($tagName) into ${targetDir.absolutePath}")
         return true
     }
@@ -592,6 +721,10 @@ object WindowsNativeCoreManager {
         }
         val rel = JSONObject(sniJson)
         val tag = rel.optString("tag_name", "latest")
+        if (SniSpoofingEngine.isNativeWinDivertBundleReady() && isCoreAlreadyUpToDate("sni-spoofing", tag)) {
+            markCoreUpToDate("sni-spoofing", tag)
+            return true
+        }
         val assets = rel.optJSONArray("assets")
         var exeUrl = ""
         if (assets != null) {
@@ -665,13 +798,16 @@ object WindowsNativeCoreManager {
             }
         }
 
-        refreshInstalledStatuses()
         val ready = SniSpoofingEngine.isNativeWinDivertBundleReady()
+        if (ready) saveInstalledTag("sni-spoofing", tag)
+        refreshInstalledStatuses()
         updateState("sni-spoofing") {
             it.copy(
                 isDownloading = false,
                 progressPercent = if (ready) 100 else 80,
-                statusNote = if (ready) "Installed $tag + WinDivert64" else "Installed exe (WinDivert64 missing)"
+                latestVersion = tag,
+                upToDate = ready,
+                statusNote = if (ready) "Up to Date ✓ ($tag)" else "Installed exe (WinDivert64 missing)"
             )
         }
         AppLogger.success("CoreUpdater", "SNI-Spoofing-Go ($tag) + WinDivert64 installation finished (ready=$ready)")
@@ -688,22 +824,45 @@ object WindowsNativeCoreManager {
         updateState("geodata") { it.copy(isDownloading = true, progressPercent = 5, statusNote = "Updating GeoDatabase ($target)...") }
 
         try {
+            var skippedCount = 0
             val ok = when (target.lowercase()) {
-                "geoip" -> updateSingleGeoDatFile("geoip.dat", source.geoIpUrls, activeSocksPort, 10, 90)
-                "geosite" -> updateSingleGeoDatFile("geosite.dat", source.geoSiteUrls, activeSocksPort, 10, 90)
-                "geosrs" -> updateSingBoxGeoRuleSets(activeSocksPort, 10, 90)
+                "geoip" -> {
+                    val (resOk, skipped) = updateSingleGeoDatFile("geoip.dat", source.geoIpUrls, activeSocksPort, 10, 90)
+                    if (skipped) skippedCount++
+                    if (resOk) _geoDb.value = _geoDb.value.copy(geoIpUpToDate = true)
+                    resOk
+                }
+                "geosite" -> {
+                    val (resOk, skipped) = updateSingleGeoDatFile("geosite.dat", source.geoSiteUrls, activeSocksPort, 10, 90)
+                    if (skipped) skippedCount++
+                    if (resOk) _geoDb.value = _geoDb.value.copy(geoSiteUpToDate = true)
+                    resOk
+                }
+                "geosrs" -> {
+                    val (resOk, skipped) = updateSingBoxGeoRuleSets(activeSocksPort, 10, 90)
+                    if (skipped) skippedCount++
+                    if (resOk) _geoDb.value = _geoDb.value.copy(srsUpToDate = true)
+                    resOk
+                }
                 else -> {
-                    val ipOk = updateSingleGeoDatFile("geoip.dat", source.geoIpUrls, activeSocksPort, 5, 38)
-                    val siteOk = updateSingleGeoDatFile("geosite.dat", source.geoSiteUrls, activeSocksPort, 40, 74)
-                    val srsOk = updateSingBoxGeoRuleSets(activeSocksPort, 76, 98)
+                    val (ipOk, ipSkip) = updateSingleGeoDatFile("geoip.dat", source.geoIpUrls, activeSocksPort, 5, 38)
+                    val (siteOk, siteSkip) = updateSingleGeoDatFile("geosite.dat", source.geoSiteUrls, activeSocksPort, 40, 74)
+                    val (srsOk, srsSkip) = updateSingBoxGeoRuleSets(activeSocksPort, 76, 98)
+                    if (ipSkip && siteSkip && srsSkip) skippedCount = 3
+                    _geoDb.value = _geoDb.value.copy(
+                        geoIpUpToDate = ipOk,
+                        geoSiteUpToDate = siteOk,
+                        srsUpToDate = srsOk
+                    )
                     ipOk && siteOk && srsOk
                 }
             }
             refreshInstalledStatuses()
-            val msg = if (ok) {
-                "Geo Database ($target) updated & synced to Xray / V2Fly / Sing-box"
-            } else {
-                "Geo Database ($target) partially failed — retry with VPN connected"
+            val allAlreadyUpToDate = ok && ((target.lowercase() == "all" && skippedCount == 3) || (target.lowercase() != "all" && skippedCount > 0))
+            val msg = when {
+                allAlreadyUpToDate -> "Geo Database ($target) is already Up to Date ✓"
+                ok -> "Geo Database ($target) updated & synced to Xray / V2Fly / Sing-box ✓"
+                else -> "Geo Database ($target) partially failed — retry with VPN connected"
             }
             _geoDb.value = _geoDb.value.copy(
                 isUpdating = false,
@@ -714,7 +873,8 @@ object WindowsNativeCoreManager {
                 it.copy(
                     isDownloading = false,
                     progressPercent = if (ok) 100 else 0,
-                    statusNote = if (ok) "GeoIP, GeoSite & SRS updated" else "GeoData update failed"
+                    upToDate = ok,
+                    statusNote = if (allAlreadyUpToDate) "Up to Date ✓" else if (ok) "GeoIP, GeoSite & SRS updated" else "GeoData update failed"
                 )
             }
             if (ok) AppLogger.success("GeoDB", msg) else AppLogger.warn("GeoDB", msg)
@@ -730,19 +890,28 @@ object WindowsNativeCoreManager {
 
     private fun updateGeoDataFiles(activeSocksPort: Int): Boolean {
         val source = _geoDb.value.source
-        _geoDb.value = _geoDb.value.copy(isUpdating = true, progressPercent = 5, statusNote = "Updating GeoIP + GeoSite + SRS...")
-        val ipOk = updateSingleGeoDatFile("geoip.dat", source.geoIpUrls, activeSocksPort, 5, 38)
-        val siteOk = updateSingleGeoDatFile("geosite.dat", source.geoSiteUrls, activeSocksPort, 40, 74)
-        val srsOk = updateSingBoxGeoRuleSets(activeSocksPort, 76, 98)
+        _geoDb.value = _geoDb.value.copy(isUpdating = true, progressPercent = 5, statusNote = "Checking GeoIP + GeoSite + SRS...")
+        val (ipOk, ipSkip) = updateSingleGeoDatFile("geoip.dat", source.geoIpUrls, activeSocksPort, 5, 38)
+        val (siteOk, siteSkip) = updateSingleGeoDatFile("geosite.dat", source.geoSiteUrls, activeSocksPort, 40, 74)
+        val (srsOk, srsSkip) = updateSingBoxGeoRuleSets(activeSocksPort, 76, 98)
         refreshInstalledStatuses()
         val ok = ipOk && siteOk
+        val allSkipped = ipSkip && siteSkip && srsSkip
         val note = when {
+            ok && allSkipped -> "Up to Date ✓"
             ipOk && siteOk && srsOk -> "GeoIP, GeoSite & Sing-box SRS updated"
             ipOk && siteOk -> "GeoIP & GeoSite updated (SRS partial)"
             else -> "Failed updating GeoData"
         }
-        _geoDb.value = _geoDb.value.copy(isUpdating = false, progressPercent = if (ok) 100 else 0, statusNote = note)
-        updateState("geodata") { it.copy(isDownloading = false, progressPercent = if (ok) 100 else 0, statusNote = note) }
+        _geoDb.value = _geoDb.value.copy(
+            isUpdating = false,
+            progressPercent = if (ok) 100 else 0,
+            geoIpUpToDate = ipOk,
+            geoSiteUpToDate = siteOk,
+            srsUpToDate = srsOk,
+            statusNote = note
+        )
+        updateState("geodata") { it.copy(isDownloading = false, progressPercent = if (ok) 100 else 0, upToDate = ok, statusNote = note) }
         if (ok) AppLogger.success("CoreUpdater", note)
         return ok
     }
@@ -753,7 +922,29 @@ object WindowsNativeCoreManager {
         activeSocksPort: Int,
         pctStart: Int,
         pctEnd: Int
-    ): Boolean {
+    ): Pair<Boolean, Boolean> {
+        val dest = File(AppPaths.assetsDir, fileName)
+        val sigPrefKey = "geodb_sig_${_geoDb.value.source.id}_$fileName"
+        // Fast HEAD check: skip downloading 10-20MB if remote file size/ETag matches local!
+        if (dest.isFile && dest.length() > 150_000L && mirrorUrls.isNotEmpty()) {
+            val probe = probeRemoteFileSignature(mirrorUrls.first(), activeSocksPort)
+            if (probe != null) {
+                val (remoteLen, remoteTag) = probe
+                val savedSig = DesktopPrefs.getString(sigPrefKey, "")
+                val lenMatches = remoteLen > 0L && remoteLen == dest.length()
+                val tagMatches = remoteTag.length > 2 && savedSig == remoteTag
+                if (lenMatches || tagMatches) {
+                    for (dir in listOf(AppPaths.xrayDir, AppPaths.v2flyDir)) {
+                        val c = File(dir, fileName)
+                        if (!c.isFile || c.length() != dest.length()) runCatching { dest.copyTo(c, overwrite = true) }
+                    }
+                    if (remoteTag.length > 2) DesktopPrefs.putString(sigPrefKey, remoteTag)
+                    AppLogger.info("GeoDB", "$fileName is already Up to Date (${"%.2f".format(dest.length() / (1024.0 * 1024.0))} MB) — skipped download")
+                    return true to true
+                }
+            }
+        }
+
         val tmp = File(AppPaths.assetsDir, "$fileName.tmp")
         for ((idx, url) in mirrorUrls.withIndex()) {
             runCatching { tmp.delete() }
@@ -764,26 +955,27 @@ object WindowsNativeCoreManager {
                 updateState("geodata") { it.copy(progressPercent = mapped, statusNote = "Downloading $mirrorLabel...") }
             }
             if (ok && isValidBinaryGeoFile(tmp, minBytes = 150_000L)) {
-                val dest = File(AppPaths.assetsDir, fileName)
                 tmp.copyTo(dest, overwrite = true)
                 runCatching { tmp.delete() }
-                // Sync immediately to Xray and V2Fly directories
                 for (dir in listOf(AppPaths.xrayDir, AppPaths.v2flyDir)) {
                     runCatching { dest.copyTo(File(dir, fileName), overwrite = true) }
                 }
+                probeRemoteFileSignature(url, activeSocksPort)?.second?.takeIf { it.length > 2 }?.let {
+                    DesktopPrefs.putString(sigPrefKey, it)
+                }
                 AppLogger.info("GeoDB", "Updated $fileName (${"%.2f".format(dest.length() / (1024.0 * 1024.0))} MB) from $url")
-                return true
+                return true to false
             }
             runCatching { tmp.delete() }
         }
-        return false
+        return false to false
     }
 
     private fun updateSingBoxGeoRuleSets(
         activeSocksPort: Int,
         pctStart: Int,
         pctEnd: Int
-    ): Boolean {
+    ): Pair<Boolean, Boolean> {
         val srsTargets = listOf(
             AppPaths.singBoxGeoIpIrSrs to listOf(
                 "https://raw.githubusercontent.com/chocolate4u/Iran-sing-box-rules/rule-set/geoip-ir.srs",
@@ -799,9 +991,19 @@ object WindowsNativeCoreManager {
             )
         )
         var succeeded = 0
+        var skipped = 0
         srsTargets.forEachIndexed { idx, (destFile, mirrors) ->
             val segStart = pctStart + ((pctEnd - pctStart) * idx) / srsTargets.size
             val segEnd = pctStart + ((pctEnd - pctStart) * (idx + 1)) / srsTargets.size
+            val sigKey = "geodb_srs_sig_${destFile.name}"
+            if (destFile.isFile && destFile.length() > 256L) {
+                val probe = probeRemoteFileSignature(mirrors.first(), activeSocksPort)
+                if (probe != null && (probe.first == destFile.length() || (probe.second.length > 2 && DesktopPrefs.getString(sigKey, "") == probe.second))) {
+                    succeeded++
+                    skipped++
+                    return@forEachIndexed
+                }
+            }
             val tmp = File(AppPaths.assetsDir, "${destFile.name}.tmp")
             var fileOk = false
             for (url in mirrors) {
@@ -814,6 +1016,9 @@ object WindowsNativeCoreManager {
                 if (ok && isValidBinaryGeoFile(tmp, minBytes = 256L)) {
                     tmp.copyTo(destFile, overwrite = true)
                     runCatching { tmp.delete() }
+                    probeRemoteFileSignature(url, activeSocksPort)?.second?.takeIf { it.length > 2 }?.let {
+                        DesktopPrefs.putString(sigKey, it)
+                    }
                     fileOk = true
                     break
                 }
@@ -821,7 +1026,7 @@ object WindowsNativeCoreManager {
             }
             if (fileOk) succeeded++
         }
-        return succeeded == srsTargets.size
+        return (succeeded == srsTargets.size) to (skipped == srsTargets.size)
     }
 
     private fun isValidBinaryGeoFile(file: File, minBytes: Long): Boolean {
@@ -845,6 +1050,10 @@ object WindowsNativeCoreManager {
         val msiName = Regex("""OpenVPN-2\.6\.\d+-I\d+-amd64\.msi""").find(html)?.value ?: fallbackMsiName
         val msiUrl = "$indexUrl$msiName"
         val verTag = Regex("""2\.6\.\d+""").find(msiName)?.value ?: "2.6"
+        if (findOpenVpnExe() != null && isCoreAlreadyUpToDate("openvpn", verTag)) {
+            markCoreUpToDate("openvpn", verTag)
+            return true
+        }
 
         val tmpMsi = File(AppPaths.openVpnDir, "openvpn_setup.msi")
         val stageDir = File(AppPaths.openVpnDir, "_msi_extract")

@@ -26,7 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dns
@@ -388,7 +388,7 @@ fun DashboardScreen() {
                         Spacer(Modifier.width(8.dp))
                         SculptedButton(
                             text = tr("اجرا با Admin", "Elevate UAC"),
-                            icon = Icons.Rounded.AdminPanelSettings,
+                            icon = Icons.Rounded.Bolt,
                             colorStart = p.accentGold,
                             colorEnd = Color(0xFFD97706),
                             height = 32.dp,
@@ -722,7 +722,7 @@ fun DashboardScreen() {
                                 ) {
                                     ProtocolBadge(node.protocol)
                                     Text(
-                                        text = "${node.address}:${node.port}",
+                                        text = if (node.isExportProtected) tr("محافظت‌شده", "Protected") else "${node.address}:${node.port}",
                                         color = p.textMuted,
                                         fontSize = 10.5.sp,
                                         fontFamily = FontFamily.Monospace,

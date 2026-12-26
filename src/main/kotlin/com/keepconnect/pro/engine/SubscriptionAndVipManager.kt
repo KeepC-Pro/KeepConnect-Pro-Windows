@@ -131,7 +131,8 @@ object SubscriptionAndVipManager {
                         .readTimeout(15, TimeUnit.SECONDS)
                         .followRedirects(true)
                         .build()
-                    val subUa = AppRepository.settings.value.customSubscriptionUserAgent.trim().ifBlank { "v2rayN/7.25" }
+                    val subUa = AppRepository.settings.value.customSubscriptionUserAgent.trim()
+                        .let { if (it.isBlank() || it.contains("v2rayn", ignoreCase = true)) "KeepConnectPro/1.2.0" else it }
                     val req = Request.Builder()
                         .url(sub.url.trim())
                         .header("User-Agent", subUa)
@@ -361,17 +362,17 @@ object SubscriptionAndVipManager {
                     port = parsed.port,
                     protocol = parsed.protocol.uppercase(),
                     rawConfig = cleanRaw,
-                    groupName = "kpc115 • $specTitle",
+                    groupName = "KeepConnect • $specTitle",
                     subscriptionId = "kpc_direct_$protoNorm",
                     countryCode = cc,
-                    isVipLocked = false
+                    isVipLocked = true
                 )
             )
             idx++
         }
 
         if (builtNodes.isEmpty()) {
-            return SubscriptionFetchResult(false, 0, "", "No $specTitle configs found at ${getPrimaryWorkerUrl()}")
+            return SubscriptionFetchResult(false, 0, "", "No $specTitle configs available right now")
         }
 
         // Replace previous batch for this protocol cleanly
@@ -387,11 +388,11 @@ object SubscriptionAndVipManager {
         builtNodes.forEach { AppRepository.addOrUpdateServer(it) }
         AppRepository.selectServer(builtNodes.first().id)
 
-        AppLogger.success("ServerFetch", "Fetched ${builtNodes.size} $specTitle config(s) from ${getPrimaryWorkerUrl()}")
+        AppLogger.success("ServerFetch", "Fetched ${builtNodes.size} protected $specTitle config(s)")
         return SubscriptionFetchResult(
             success = true,
             importedCount = builtNodes.size,
-            userInfo = "kpc115 Direct",
+            userInfo = "KeepConnect Cloud",
             message = "دریافت ${builtNodes.size} کانفیگ $specTitle با موفقیت انجام شد"
         )
     }

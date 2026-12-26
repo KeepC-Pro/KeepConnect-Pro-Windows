@@ -32,11 +32,10 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material.icons.rounded.Terminal
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -577,7 +576,7 @@ fun AetherStudioScreen() {
                                     )
                                     SculptedButton(
                                         text = tr("اسکن عمیق aether.exe", "Core Deep Scan"),
-                                        icon = Icons.Rounded.VerifiedUser,
+                                        icon = Icons.Rounded.TaskAlt,
                                         height = 38.dp,
                                         colorStart = p.accentCyan,
                                         colorEnd = Color(0xFF0284C7),
@@ -842,7 +841,7 @@ fun AetherStudioScreen() {
                                 OutlinedTextField(value = echDns, onValueChange = { echDns = it }, label = { Text("--ech-dns (optional)", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
                                 SculptedButton(
                                     text = tr("تست زنده ECH", "Probe ECH"),
-                                    icon = Icons.Rounded.Shield,
+                                    icon = Icons.Rounded.Hub,
                                     height = 38.dp,
                                     loading = isTestingEch,
                                     onClick = {
@@ -944,7 +943,7 @@ fun AetherStudioScreen() {
                                 )
                                 SculptedButton(
                                     text = tr("بررسی لیست RSA", "Verify Server List"),
-                                    icon = Icons.Rounded.VerifiedUser,
+                                    icon = Icons.Rounded.TaskAlt,
                                     height = 34.dp,
                                     colorStart = p.emerald,
                                     colorEnd = Color(0xFF059669),

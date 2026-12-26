@@ -22,13 +22,11 @@ import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.GppGood
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -112,7 +110,7 @@ fun SettingsDesktopScreen() {
                 SectionHeaderRow(
                     title = tr("تنظیمات VPN (VPN Settings)", "VPN Settings"),
                     subtitle = tr("تنظیمات IPv6، DNS محلی، Fake DNS و MTU رابط شبکه", "IPv6, Local DNS, Fake DNS & Network Interface MTU"),
-                    icon = Icons.Rounded.Shield,
+                    icon = Icons.Rounded.Hub,
                     accent = p.accentCyan
                 )
                 Spacer(Modifier.height(10.dp))
@@ -801,7 +799,7 @@ fun SettingsDesktopScreen() {
                 Text(tr("زبان رابط کاربری (Language):", "Interface Language:"), color = p.textMuted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SculptedChip("فارسی (RTL)", s.language == AppLanguage.FA, {
+                    SculptedChip("پارسی (RTL)", s.language == AppLanguage.FA, {
                         AppRepository.updateSettings { it.copy(language = AppLanguage.FA) }
                     })
                     SculptedChip("English (LTR)", s.language == AppLanguage.EN, {
@@ -850,7 +848,7 @@ fun SettingsDesktopScreen() {
                     OutlinedTextField(
                         value = customSubUaText,
                         onValueChange = { customSubUaText = it },
-                        label = { Text(tr("User-Agent سفارشی اشتراک (مثلاً v2rayN/7.25)", "Custom Subscription User-Agent")) },
+                        label = { Text(tr("User-Agent سفارشی اشتراک (مثلاً KeepConnectPro/1.2.0)", "Custom Subscription User-Agent")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -859,7 +857,7 @@ fun SettingsDesktopScreen() {
                         icon = Icons.Rounded.Save,
                         height = 42.dp,
                         onClick = {
-                            AppRepository.updateSettings { it.copy(customSubscriptionUserAgent = customSubUaText.trim().ifBlank { "v2rayN/7.25" }) }
+                            AppRepository.updateSettings { it.copy(customSubscriptionUserAgent = customSubUaText.trim().ifBlank { "KeepConnectPro/1.2.0" }) }
                             DesktopToastManager.show("Subscription User-Agent saved")
                         }
                     )

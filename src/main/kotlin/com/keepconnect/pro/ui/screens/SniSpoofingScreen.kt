@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -32,9 +32,9 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Masks
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RocketLaunch
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.TaskAlt
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -200,7 +200,7 @@ fun SniSpoofingScreen() {
                         if (!isAdmin && cfg.injectorMode != SniInjectorMode.JVM_SNI_SPLIT) {
                             SculptedButton(
                                 text = tr("اجرا با Admin", "Elevate UAC"),
-                                icon = Icons.Rounded.AdminPanelSettings,
+                                icon = Icons.Rounded.Bolt,
                                 height = 34.dp,
                                 colorStart = p.accentAmethyst,
                                 colorEnd = Color(0xFF6366F1),
@@ -466,7 +466,7 @@ fun SniSpoofingScreen() {
                     )
                     SculptedButton(
                         text = tr("بررسی Preflight", "Preflight"),
-                        icon = Icons.Rounded.VerifiedUser,
+                        icon = Icons.Rounded.TaskAlt,
                         loading = preflightBusy,
                         colorStart = p.accentCyan,
                         colorEnd = p.accentTeal,
@@ -481,7 +481,7 @@ fun SniSpoofingScreen() {
                     )
                     SculptedButton(
                         text = tr("تست زنده پراکسی", "Test Live Proxy"),
-                        icon = Icons.Rounded.Security,
+                        icon = Icons.Rounded.TrackChanges,
                         loading = liveVerifyBusy,
                         colorStart = p.emerald,
                         colorEnd = Color(0xFF059669),

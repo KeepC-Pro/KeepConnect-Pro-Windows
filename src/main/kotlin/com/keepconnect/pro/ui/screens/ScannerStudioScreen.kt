@@ -25,8 +25,8 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Lan
+import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TravelExplore
@@ -82,9 +82,9 @@ fun ScannerStudioScreen() {
     val tabs = listOf(
         Triple(tr("تست سرعت Pro", "SpeedTest Pro"), Icons.Rounded.Speed, p.accentCyan),
         Triple(tr("اسکنر آی‌پی تمیز", "Clean IP Scanner"), Icons.Rounded.Radar, p.emerald),
-        Triple(tr("اسکنر SNI / Reality", "SNI & Reality"), Icons.Rounded.Security, p.accentGold),
+        Triple(tr("اسکنر SNI / Reality", "SNI & Reality"), Icons.Rounded.TrackChanges, p.accentGold),
         Triple(tr("DNS و نشت حریم", "DNS & Leak Audit"), Icons.Rounded.Dns, p.accentAmethyst),
-        Triple(tr("بازرس TLS و پورت", "TLS & Ports"), Icons.Rounded.Shield, p.accentCyan),
+        Triple(tr("بازرس TLS و پورت", "TLS & Ports"), Icons.Rounded.Lan, p.accentCyan),
         Triple(tr("Whois و GeoIP", "Deep Whois"), Icons.Rounded.TravelExplore, p.accentGold)
     )
 
@@ -473,7 +473,7 @@ private fun DnsLeakTab() {
                 Text(tr("تست نشت IP و مسمومیت DNS", "Privacy & DNS Poisoning Audit"), color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 SculptedButton(
                     text = tr("اجرای ممیزی", "Run Audit"),
-                    icon = Icons.Rounded.Security,
+                    icon = Icons.Rounded.TrackChanges,
                     colorStart = p.accentAmethyst,
                     colorEnd = Color(0xFF6366F1),
                     loading = busy,

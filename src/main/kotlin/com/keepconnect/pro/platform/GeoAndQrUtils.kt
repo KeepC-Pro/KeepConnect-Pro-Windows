@@ -148,7 +148,7 @@ object GeoAndQrUtils {
     }
 
     /**
-     * v2rayN-style Instant Screen QR Code Scanner:
+     * Instant Screen QR Code Scanner:
      * Captures all connected displays via java.awt.Robot and decodes any visible QR code directly without saving files.
      */
     fun scanQrFromScreen(): String? {

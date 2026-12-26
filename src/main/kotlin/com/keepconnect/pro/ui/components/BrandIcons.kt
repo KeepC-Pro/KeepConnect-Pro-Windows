@@ -340,30 +340,39 @@ fun ServerlessAntiDpiIcon(
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        val shield = Path().apply {
-            moveTo(w * 0.50f, h * 0.08f)
-            lineTo(w * 0.86f, h * 0.22f)
-            lineTo(w * 0.82f, h * 0.58f)
-            cubicTo(w * 0.78f, h * 0.78f, w * 0.62f, h * 0.88f, w * 0.50f, h * 0.94f)
-            cubicTo(w * 0.38f, h * 0.88f, w * 0.22f, h * 0.78f, w * 0.18f, h * 0.58f)
-            lineTo(w * 0.14f, h * 0.22f)
+        val cx = w / 2f
+        val cy = h / 2f
+
+        // Sleek 3D Golden Hexagonal Prism (modern non-shield emblem)
+        val hex = Path().apply {
+            moveTo(cx, h * 0.06f)
+            lineTo(w * 0.89f, h * 0.28f)
+            lineTo(w * 0.89f, h * 0.72f)
+            lineTo(cx, h * 0.94f)
+            lineTo(w * 0.11f, h * 0.72f)
+            lineTo(w * 0.11f, h * 0.28f)
             close()
         }
         drawPath(
-            path = shield,
-            brush = Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFB45309)))
+            path = hex,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFEF08A), Color(0xFFF59E0B), Color(0xFFB45309)),
+                start = Offset(0f, 0f),
+                end = Offset(w, h)
+            )
         )
         drawPath(
-            path = shield,
-            color = Color.White.copy(alpha = 0.5f),
-            style = Stroke(width = 1.2.dp.toPx(), join = StrokeJoin.Round)
+            path = hex,
+            color = Color.White.copy(alpha = 0.55f),
+            style = Stroke(width = 1.25.dp.toPx(), join = StrokeJoin.Round)
         )
-        // Fragmented packet bars inside shield
-        val barStroke = Stroke(width = (w * 0.075f).coerceAtLeast(1.8.dp.toPx()), cap = StrokeCap.Round)
-        drawLine(Color(0xFF1E1306), Offset(w * 0.31f, h * 0.38f), Offset(w * 0.45f, h * 0.38f), strokeWidth = barStroke.width, cap = StrokeCap.Round)
-        drawLine(Color(0xFF1E1306), Offset(w * 0.54f, h * 0.38f), Offset(w * 0.69f, h * 0.38f), strokeWidth = barStroke.width, cap = StrokeCap.Round)
-        drawLine(Color(0xFF1E1306), Offset(w * 0.33f, h * 0.53f), Offset(w * 0.58f, h * 0.53f), strokeWidth = barStroke.width, cap = StrokeCap.Round)
-        drawLine(Color(0xFF1E1306), Offset(w * 0.40f, h * 0.68f), Offset(w * 0.62f, h * 0.68f), strokeWidth = barStroke.width, cap = StrokeCap.Round)
+        // Fragmented TLS packet segments gliding through the prism
+        val barWidth = (w * 0.075f).coerceAtLeast(1.8.dp.toPx())
+        drawLine(Color(0xFF1E1306), Offset(w * 0.26f, h * 0.37f), Offset(w * 0.44f, h * 0.37f), strokeWidth = barWidth, cap = StrokeCap.Round)
+        drawLine(Color(0xFF1E1306), Offset(w * 0.54f, h * 0.37f), Offset(w * 0.74f, h * 0.37f), strokeWidth = barWidth, cap = StrokeCap.Round)
+        drawLine(Color(0xFF1E1306), Offset(w * 0.24f, cy), Offset(w * 0.52f, cy), strokeWidth = barWidth, cap = StrokeCap.Round)
+        drawLine(Color(0xFF1E1306), Offset(w * 0.62f, cy), Offset(w * 0.76f, cy), strokeWidth = barWidth, cap = StrokeCap.Round)
+        drawLine(Color(0xFF1E1306), Offset(w * 0.32f, h * 0.63f), Offset(w * 0.68f, h * 0.63f), strokeWidth = barWidth, cap = StrokeCap.Round)
     }
 }
 

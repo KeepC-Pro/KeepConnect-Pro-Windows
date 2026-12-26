@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -46,7 +48,6 @@ import androidx.compose.material.icons.rounded.ScreenshotMonitor
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -128,7 +129,6 @@ fun ServersScreen() {
     var subUrl by remember { mutableStateOf("") }
 
     var showDirectFetchDialog by remember { mutableStateOf(false) }
-    var directServerUrl by remember { mutableStateOf(SubscriptionAndVipManager.getPrimaryWorkerUrl()) }
     var directFetchingProto by remember { mutableStateOf<String?>(null) }
 
     var qrServer by remember { mutableStateOf<ServerNode?>(null) }
@@ -157,7 +157,7 @@ fun ServersScreen() {
         Sculpted3DCard(accent = p.accentCyan, padding = PaddingValues(14.dp)) {
             SectionHeaderRow(
                 title = tr("مدیریت سرورها و اشتراک‌ها (${servers.size})", "Servers & Subscriptions (${servers.size})"),
-                subtitle = tr("ورود کانفیگ، دریافت ۱-کلیک از kpc115.justwellplay.com، پینگ ۳۲x موازی و تست واقعی HTTP 204", "Import configs, 1-click fetch from kpc115.justwellplay.com, 32x parallel fast ping & real HTTP 204 test"),
+                subtitle = tr("ورود کانفیگ، دریافت ۱-کلیک، پینگ ۳۲x موازی و تست واقعی HTTP 204", "Import configs, 1-click fetch, 32x parallel fast ping & real HTTP 204 test"),
                 icon = Icons.Rounded.Dns,
                 accent = p.accentCyan
             )
@@ -232,7 +232,7 @@ fun ServersScreen() {
                     onClick = { showSubDialog = true }
                 )
                 SculptedButton(
-                    text = tr("دریافت ۱-کلیک (kpc115)", "1-Click Fetch"),
+                    text = tr("دریافت ۱-کلیک", "1-Click Fetch"),
                     icon = Icons.Rounded.CloudDownload,
                     colorStart = Color(0xFF14B8A6),
                     colorEnd = Color(0xFF0284C7),
@@ -260,7 +260,7 @@ fun ServersScreen() {
                 )
                 SculptedButton(
                     text = if (isRealTesting && pingProgressText.isNotBlank()) "Real $pingProgressText" else tr("تست کانکشن واقعی (HTTP 204)", "Real Connection Test"),
-                    icon = Icons.Rounded.VerifiedUser,
+                    icon = Icons.Rounded.NetworkCheck,
                     loading = isRealTesting,
                     colorStart = p.emerald,
                     colorEnd = p.accentCyan,
@@ -467,7 +467,7 @@ fun ServersScreen() {
                             selectedServerIds = if (allFilteredSelected) emptySet() else filtered.map { it.id }.toSet()
                         }
                     )
-                    // v2rayN-style Group Filter Tabs
+                    // Group Filter Tabs
                     if (groups.size > 2) {
                         groups.forEach { grp ->
                             SculptedChip(
@@ -548,14 +548,24 @@ fun ServersScreen() {
                                 }
                             )
                             SculptedButton(
-                                text = tr("کپی (${chosenNodes.size})", "Copy (${chosenNodes.size})"),
+                                text = tr("کپی (${chosenNodes.count { !it.isExportProtected }})", "Copy (${chosenNodes.count { !it.isExportProtected }})"),
                                 icon = Icons.Rounded.ContentCopy,
                                 height = 30.dp,
                                 colorStart = p.accentAmethyst,
                                 colorEnd = p.accentCyan,
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(chosenNodes.joinToString("\n") { it.rawConfig }))
-                                    DesktopToastManager.show("Copied ${chosenNodes.size} server URI(s)")
+                                    val copiable = chosenNodes.filterNot { it.isExportProtected }
+                                    if (copiable.isEmpty()) {
+                                        DesktopToastManager.show(
+                                            "Protected free configs cannot be copied",
+                                            error = true
+                                        )
+                                    } else {
+                                        clipboard.setText(AnnotatedString(copiable.joinToString("\n") { it.rawConfig }))
+                                        val skipped = chosenNodes.size - copiable.size
+                                        val note = if (skipped > 0) " ($skipped protected skipped)" else ""
+                                        DesktopToastManager.show("Copied ${copiable.size} server URI(s)$note")
+                                    }
                                 }
                             )
                             SculptedButton(
@@ -634,7 +644,11 @@ fun ServersScreen() {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(node.name, color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "${node.address}:${node.port}  •  ${node.groupName}",
+                                if (node.isExportProtected) {
+                                    "${tr("کانفیگ محافظت‌شده", "Protected Config")}  •  ${node.groupName}"
+                                } else {
+                                    "${node.address}:${node.port}  •  ${node.groupName}"
+                                },
                                 color = p.textMuted,
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -706,50 +720,71 @@ fun ServersScreen() {
                             },
                             modifier = Modifier.size(32.dp)
                         ) {
-                            Icon(Icons.Rounded.VerifiedUser, contentDescription = "Real Connection Test", tint = p.accentCyan, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.NetworkCheck, contentDescription = "Real Connection Test", tint = p.accentCyan, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { TunnelOrchestrator.connect(node) }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = "Connect", tint = p.emerald, modifier = Modifier.size(20.dp))
                         }
-                        IconButton(
-                            onClick = {
-                                editingServer = node
-                                editName = node.name
-                                editRawConfig = node.rawConfig
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = p.accentAmethyst, modifier = Modifier.size(17.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                val settings = AppRepository.settings.value
-                                val dec = SubscriptionAndVipManager.decryptVipPayload(node.rawConfig)
-                                val parsed = com.keepconnect.pro.parser.ConfigParser.parse(dec)
-                                val jsonText = runCatching {
-                                    if (parsed != null && com.keepconnect.pro.parser.SingBoxConfigGenerator.shouldPreferSingBox(parsed)) {
-                                        com.keepconnect.pro.parser.SingBoxConfigGenerator.generate(dec, settings)
-                                    } else {
-                                        com.keepconnect.pro.parser.XrayConfigGenerator.generate(dec, settings)
+                        if (node.isExportProtected) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(p.accentGold.copy(alpha = 0.14f))
+                                    .border(0.75.dp, p.accentGold.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
+                                    .clickable {
+                                        DesktopToastManager.show(
+                                            "Protected free config cannot be copied or exported",
+                                            error = true
+                                        )
                                     }
-                                }.getOrElse { "// Direct / Native protocol (${node.protocol}):\n${node.rawConfig}" }
-                                exportJsonModal = node.name to jsonText
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Rounded.Code, contentDescription = "Export Core JSON", tint = p.emerald, modifier = Modifier.size(17.dp))
-                        }
-                        IconButton(onClick = { qrServer = node }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.QrCode2, contentDescription = "QR", tint = p.accentGold, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(node.rawConfig))
-                                DesktopToastManager.show("Copied config URI")
-                            },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = p.accentCyan, modifier = Modifier.size(17.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Lock, contentDescription = "Protected", tint = p.accentGold, modifier = Modifier.size(13.dp))
+                                Text(tr("قفل‌شده", "Locked"), color = p.accentGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    editingServer = node
+                                    editName = node.name
+                                    editRawConfig = node.rawConfig
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = p.accentAmethyst, modifier = Modifier.size(17.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    val settings = AppRepository.settings.value
+                                    val dec = SubscriptionAndVipManager.decryptVipPayload(node.rawConfig)
+                                    val parsed = com.keepconnect.pro.parser.ConfigParser.parse(dec)
+                                    val jsonText = runCatching {
+                                        if (parsed != null && com.keepconnect.pro.parser.SingBoxConfigGenerator.shouldPreferSingBox(parsed)) {
+                                            com.keepconnect.pro.parser.SingBoxConfigGenerator.generate(dec, settings)
+                                        } else {
+                                            com.keepconnect.pro.parser.XrayConfigGenerator.generate(dec, settings)
+                                        }
+                                    }.getOrElse { "// Direct / Native protocol (${node.protocol}):\n${node.rawConfig}" }
+                                    exportJsonModal = node.name to jsonText
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.Code, contentDescription = "Export Core JSON", tint = p.emerald, modifier = Modifier.size(17.dp))
+                            }
+                            IconButton(onClick = { qrServer = node }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Rounded.QrCode2, contentDescription = "QR", tint = p.accentGold, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(node.rawConfig))
+                                    DesktopToastManager.show("Copied config URI")
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = p.accentCyan, modifier = Modifier.size(17.dp))
+                            }
                         }
                         IconButton(onClick = { AppRepository.deleteServer(node.id) }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = p.danger, modifier = Modifier.size(18.dp))
@@ -843,11 +878,10 @@ fun ServersScreen() {
         )
     }
 
-    // 1-Click Direct Server Fetch Modal (kpc115.justwellplay.com — AmneziaWG • StormDNS • VLESS • OpenVPN)
+    // 1-Click Direct Server Fetch Modal (AmneziaWG • StormDNS • VLESS • OpenVPN)
     if (showDirectFetchDialog) {
         fun triggerDirectFetch(protoKey: String) {
             if (directFetchingProto != null) return
-            SubscriptionAndVipManager.saveWorkerSettings(directServerUrl, "")
             directFetchingProto = protoKey
             scope.launch {
                 val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
@@ -864,19 +898,11 @@ fun ServersScreen() {
         AlertDialog(
             onDismissRequest = { if (directFetchingProto == null) showDirectFetchDialog = false },
             title = {
-                Column {
-                    Text(
-                        tr("دریافت ۱-کلیک کانفیگ (انتخاب پروتکل)", "1-Click Direct Config Fetch"),
-                        fontWeight = FontWeight.Black,
-                        fontSize = 16.sp
-                    )
-                    Text(
-                        directServerUrl,
-                        color = p.accentCyan,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
+                Text(
+                    tr("دریافت ۱-کلیک کانفیگ (انتخاب پروتکل)", "1-Click Direct Config Fetch"),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 16.sp
+                )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
@@ -906,21 +932,9 @@ fun ServersScreen() {
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { triggerDirectFetch("all") }
                     )
-                    OutlinedTextField(
-                        value = directServerUrl,
-                        onValueChange = { directServerUrl = it },
-                        label = { Text(tr("دامنه دریافت کانفیگ", "Config Server Domain")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    SubscriptionAndVipManager.saveWorkerSettings(directServerUrl, "")
-                    DesktopToastManager.show("Config server domain saved")
-                }) { Text(tr("ذخیره دامنه", "Save Domain")) }
-            },
+            confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { if (directFetchingProto == null) showDirectFetchDialog = false }) { Text(tr("بستن", "Close")) }
             }
@@ -975,7 +989,7 @@ fun ServersScreen() {
         )
     }
 
-    // Export Core JSON Modal (v2rayN-style Export Client Configuration)
+    // Export Core JSON Modal (Export Client Configuration)
     exportJsonModal?.let { (srvName, jsonStr) ->
         AlertDialog(
             onDismissRequest = { exportJsonModal = null },

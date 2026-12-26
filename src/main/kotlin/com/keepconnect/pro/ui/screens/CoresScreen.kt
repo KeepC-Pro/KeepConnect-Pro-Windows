@@ -23,12 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -178,7 +179,7 @@ fun CoresScreen() {
                         }
                     )
                     SculptedButton(
-                        text = tr("آپدیت هسته‌ها", "Update Cores"),
+                        text = tr("بررسی و آپدیت هسته‌ها", "Check & Update Cores"),
                         icon = Icons.Rounded.Download,
                         loading = isUpdatingAll,
                         height = 36.dp,
@@ -195,7 +196,8 @@ fun CoresScreen() {
                                         if (WindowsNativeCoreManager.installOrUpdateCore(k, port)) okCount++
                                     }
                                     isUpdatingAll = false
-                                    DesktopToastManager.show("Updated $okCount / ${targets.size} installed core(s)")
+                                    val upCount = WindowsNativeCoreManager.cores.value.values.count { it.upToDate }
+                                    DesktopToastManager.show("Checked ${targets.size} core(s) — $upCount Up to Date ✓ ($okCount OK)")
                                 }
                             }
                         }
@@ -443,6 +445,7 @@ fun CoresScreen() {
                     title = "GeoIP (geoip.dat)",
                     subtitle = tr("آی‌پی‌های ایران (geoip:ir) و شبکه خصوصی", "Iran IPs (geoip:ir) & Private LAN ranges"),
                     ready = geoDb.geoIpReady,
+                    upToDate = geoDb.geoIpUpToDate,
                     sizeText = if (geoDb.geoIpReady) GeoAndQrUtils.formatBytes(geoDb.geoIpBytes) else "Missing",
                     updatedText = formatGeoTimestamp(geoDb.geoIpUpdatedMs),
                     accent = p.accentCyan,
@@ -460,6 +463,7 @@ fun CoresScreen() {
                     title = "GeoSite (geosite.dat)",
                     subtitle = tr("دامنه‌های ایران (category-ir) و تبلیغات", "Iran domains (category-ir) & Ad-Block"),
                     ready = geoDb.geoSiteReady,
+                    upToDate = geoDb.geoSiteUpToDate,
                     sizeText = if (geoDb.geoSiteReady) GeoAndQrUtils.formatBytes(geoDb.geoSiteBytes) else "Missing",
                     updatedText = formatGeoTimestamp(geoDb.geoSiteUpdatedMs),
                     accent = p.emerald,
@@ -477,6 +481,7 @@ fun CoresScreen() {
                     title = "Sing-box Rule-Sets (.srs)",
                     subtitle = tr("قوانین باینری TUN: geoip-ir • geosite-ir • ads", "TUN Binary SRS: geoip-ir • geosite-ir • ads"),
                     ready = geoDb.singBoxSrsReadyCount == geoDb.singBoxSrsTotalCount,
+                    upToDate = geoDb.srsUpToDate,
                     sizeText = "${geoDb.singBoxSrsReadyCount}/${geoDb.singBoxSrsTotalCount} • ${GeoAndQrUtils.formatBytes(geoDb.singBoxSrsBytes)}",
                     updatedText = formatGeoTimestamp(geoDb.singBoxSrsUpdatedMs),
                     accent = p.accentAmethyst,
@@ -515,7 +520,7 @@ fun CoresScreen() {
             ) {
                 SectionHeaderRow(
                     title = tr("هسته‌های اصلی VPN، Anti-DPI و Geo", "Core VPN, Anti-DPI & Geo Engines"),
-                    icon = Icons.Rounded.Shield,
+                    icon = Icons.Rounded.Memory,
                     accent = p.accentCyan,
                     trailing = {
                         StatusLedPill(
@@ -540,8 +545,14 @@ fun CoresScreen() {
                                 scope.launch {
                                     val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
                                     val ok = WindowsNativeCoreManager.installOrUpdateCore(core.key, port)
+                                    val refreshed = WindowsNativeCoreManager.cores.value[core.key]
+                                    val note = refreshed?.statusNote.orEmpty()
                                     DesktopToastManager.show(
-                                        if (ok) "${core.title} updated successfully!" else "Failed installing ${core.title}",
+                                        when {
+                                            ok && note.contains("Up to Date", ignoreCase = true) -> "${core.title}: $note"
+                                            ok -> "${core.title} updated successfully!"
+                                            else -> "Failed checking/updating ${core.title}"
+                                        },
                                         error = !ok
                                     )
                                 }
@@ -587,8 +598,14 @@ fun CoresScreen() {
                                 scope.launch {
                                     val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
                                     val ok = WindowsNativeCoreManager.installOrUpdateCore(core.key, port)
+                                    val refreshed = WindowsNativeCoreManager.cores.value[core.key]
+                                    val note = refreshed?.statusNote.orEmpty()
                                     DesktopToastManager.show(
-                                        if (ok) "${core.title} updated successfully!" else "Failed installing ${core.title}",
+                                        when {
+                                            ok && note.contains("Up to Date", ignoreCase = true) -> "${core.title}: $note"
+                                            ok -> "${core.title} updated successfully!"
+                                            else -> "Failed checking/updating ${core.title}"
+                                        },
                                         error = !ok
                                     )
                                 }
@@ -620,6 +637,7 @@ private fun GeoDatabaseTileCard(
     title: String,
     subtitle: String,
     ready: Boolean,
+    upToDate: Boolean,
     sizeText: String,
     updatedText: String,
     accent: Color,
@@ -667,11 +685,19 @@ private fun GeoDatabaseTileCard(
                 fontFamily = FontFamily.Monospace
             )
             SculptedButton(
-                text = if (ready) tr("آپدیت", "Update") else tr("دانلود", "Download"),
-                icon = Icons.Rounded.Download,
+                text = when {
+                    upToDate && ready -> tr("به‌روز (Up to Date)", "Up to Date")
+                    ready -> tr("آپدیت", "Update")
+                    else -> tr("دانلود", "Download")
+                },
+                icon = if (upToDate && ready) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
                 height = 28.dp,
                 loading = loading,
-                colorStart = if (ready) accent else p.accentGold,
+                colorStart = when {
+                    upToDate && ready -> p.emerald
+                    ready -> accent
+                    else -> p.accentGold
+                },
                 colorEnd = if (ready) p.emerald else Color(0xFFD97706),
                 onClick = onUpdate
             )
@@ -865,13 +891,25 @@ private fun CoreBinaryRowCard(
             }
 
             SculptedButton(
-                text = if (core.installed) tr("آپدیت", "Update") else tr("نصب", "Install"),
-                icon = Icons.Rounded.Download,
+                text = when {
+                    core.upToDate && core.installed -> tr("به‌روز (Up to Date)", "Up to Date")
+                    core.installed -> tr("آپدیت", "Update")
+                    else -> tr("نصب", "Install")
+                },
+                icon = if (core.upToDate && core.installed) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
                 height = 36.dp,
                 loading = core.isDownloading,
-                colorStart = if (core.installed) p.accentAmethyst else p.emerald,
-                colorEnd = if (core.installed) Color(0xFF6366F1) else p.accentCyan,
-                modifier = Modifier.widthIn(min = 112.dp),
+                colorStart = when {
+                    core.upToDate && core.installed -> p.emerald
+                    core.installed -> p.accentAmethyst
+                    else -> p.emerald
+                },
+                colorEnd = when {
+                    core.upToDate && core.installed -> Color(0xFF059669)
+                    core.installed -> Color(0xFF6366F1)
+                    else -> p.accentCyan
+                },
+                modifier = Modifier.widthIn(min = 122.dp),
                 onClick = onInstallClick
             )
         }

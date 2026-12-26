@@ -29,9 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VpnKey
@@ -97,7 +98,7 @@ fun FreeHubScreen() {
     val pageScrollState = rememberScrollState()
     val resultsListState = rememberLazyListState()
 
-    // Direct 1-Click Server Config Fetch State (kpc115.justwellplay.com — NO VIP / NO Salt)
+    // Direct 1-Click Server Config Fetch State
     var fetchingProto by remember { mutableStateOf<String?>(null) }
 
     val bestPing = remember(results) { results.mapNotNull { it.pingMs.takeIf { ms -> ms > 0 } }.minOrNull() }
@@ -124,11 +125,11 @@ fun FreeHubScreen() {
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-        // 1. One-Click Direct Config Fetch from kpc115.justwellplay.com (AmneziaWG • StormDNS • VLESS • OpenVPN)
+        // 1. One-Click Direct Config Fetch (AmneziaWG • StormDNS • VLESS • OpenVPN)
         Sculpted3DCard(accent = Color(0xFF14B8A6), padding = PaddingValues(14.dp)) {
             SectionHeaderRow(
                 title = tr("دریافت فوری کانفیگ با یک کلیک", "1-Click Direct Config Fetch"),
-                subtitle = "${SubscriptionAndVipManager.getPrimaryWorkerUrl()} • AmneziaWG • StormDNS • VLESS • OpenVPN",
+                subtitle = tr("انتخاب پروتکل و دریافت فوری • AmneziaWG • StormDNS • VLESS • OpenVPN", "Pick protocol for instant fetch • AmneziaWG • StormDNS • VLESS • OpenVPN"),
                 icon = Icons.Rounded.CloudDownload,
                 accent = Color(0xFF14B8A6),
                 trailing = {
@@ -157,7 +158,7 @@ fun FreeHubScreen() {
                     badge = "AWG",
                     accent = p.accentAmethyst,
                     loading = fetchingProto == "amneziawg",
-                    iconContent = { SectionIconBadge(Icons.Rounded.Shield, p.accentAmethyst, size = 34.dp, iconSize = 18.dp) },
+                    iconContent = { SectionIconBadge(Icons.Rounded.Hub, p.accentAmethyst, size = 34.dp, iconSize = 18.dp) },
                     modifier = Modifier.weight(1f),
                     onClick = { fetchDirectProtocol("amneziawg") }
                 )
@@ -240,7 +241,8 @@ fun FreeHubScreen() {
                                 protocol = "OPERAVPN",
                                 rawConfig = "operavpn://auto@auto:443?region=EU&frag=1#Opera%20Free%20VPN%20EU",
                                 groupName = "Built-in Free",
-                                countryCode = "NL"
+                                countryCode = "NL",
+                                isVipLocked = true
                             )
                             AppRepository.addOrUpdateServer(node)
                             TunnelOrchestrator.connect(node)
@@ -268,7 +270,8 @@ fun FreeHubScreen() {
                                 protocol = "AETHER",
                                 rawConfig = "aether://auto@auto:0?mode=masque&scan_mode=Fast&ip_ver=IPv4&sni=www.cloudflare.com&fp=chrome&fragment=1#Aether%20MASQUE%20H3",
                                 groupName = "Built-in Free",
-                                countryCode = "DE"
+                                countryCode = "DE",
+                                isVipLocked = true
                             )
                             AppRepository.addOrUpdateServer(node)
                             TunnelOrchestrator.connect(node)
@@ -294,7 +297,8 @@ fun FreeHubScreen() {
                                 protocol = "SERVERLESS",
                                 rawConfig = "serverless://anti-dpi@162.159.135.42:443?mode=tlshello&length=10-20&interval=10-20#Serverless%20Anti-DPI",
                                 groupName = "Built-in Free",
-                                countryCode = "DE"
+                                countryCode = "DE",
+                                isVipLocked = true
                             )
                             AppRepository.addOrUpdateServer(node)
                             TunnelOrchestrator.connect(node)
@@ -702,7 +706,7 @@ private fun FreeBuiltinCard(
 
         SculptedButton(
             text = buttonLabel,
-            icon = Icons.Rounded.Shield,
+            icon = Icons.Rounded.RocketLaunch,
             height = 35.dp,
             colorStart = accent,
             colorEnd = accent.copy(alpha = 0.78f),

@@ -62,7 +62,7 @@
   ],
   "ui_localizations": [
     { "code": "en", "name": "English", "direction": "LTR" },
-    { "code": "fa", "name": "Persian (فارسی)", "direction": "RTL" }
+    { "code": "fa", "name": "Persian (پارسی)", "direction": "RTL" }
   ],
   "release_architectures": [
     "windows-desktop (x64 full bundle)",

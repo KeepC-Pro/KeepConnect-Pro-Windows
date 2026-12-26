@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CleaningServices
@@ -181,7 +180,7 @@ fun GameBoosterScreen() {
                 if (!isAdmin) {
                     SculptedButton(
                         text = tr("اجرا با Admin (برای TUN و DNS)", "Elevate Admin (UAC)"),
-                        icon = Icons.Rounded.AdminPanelSettings,
+                        icon = Icons.Rounded.Bolt,
                         height = 34.dp,
                         colorStart = p.accentGold,
                         colorEnd = Color(0xFFD97706),

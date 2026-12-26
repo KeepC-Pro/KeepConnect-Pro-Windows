@@ -36,7 +36,8 @@ data class DiscoveredFreeConfig(
         rawConfig = rawConfig,
         groupName = "FreeFinder",
         countryCode = countryCode,
-        pingMs = pingMs
+        pingMs = pingMs,
+        isVipLocked = true
     )
 }
 
