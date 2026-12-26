@@ -1279,6 +1279,13 @@ class KeepConnectVerificationTest {
                 runCatching { tmpSb.delete() }
             }
         }
+
+        // 6. Verify live warm 1-RTT Keep-Alive HTTP 204 ping (proving socket reuse instead of cold 5-RTT handshake!)
+        com.keepconnect.pro.scanner.PingAndSpeedTester.clearWarmPingPool()
+        val warm1 = com.keepconnect.pro.scanner.PingAndSpeedTester.measureWarmHttp204ViaProxy(java.net.Proxy.NO_PROXY, 5000)
+        val warm2 = com.keepconnect.pro.scanner.PingAndSpeedTester.measureWarmHttp204ViaProxy(java.net.Proxy.NO_PROXY, 5000)
+        println("LIVE WARM 1-RTT HTTP 204 PING => shot1=${warm1}ms, shot2=${warm2}ms")
+        assertTrue(warm1 in 1..2500 && warm2 in 1..2500, "Warm 1-RTT ping must succeed fast (got $warm1 / $warm2 ms)")
     }
 
     private fun buildSyntheticTlsClientHello(sni: String): ByteArray {

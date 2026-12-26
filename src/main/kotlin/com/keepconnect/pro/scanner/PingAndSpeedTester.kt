@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -82,6 +83,14 @@ object PingAndSpeedTester {
     private val rng = SecureRandom()
     private val ephemeralPortSeq = AtomicInteger(22100)
     private val dnsCache = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val warmPingClients = ConcurrentHashMap<String, OkHttpClient>()
+
+    fun clearWarmPingPool() {
+        warmPingClients.values.forEach { c ->
+            runCatching { c.connectionPool.evictAll() }
+        }
+        warmPingClients.clear()
+    }
 
     private val _speedState = MutableStateFlow(SpeedTestLiveState())
     val speedState: StateFlow<SpeedTestLiveState> = _speedState.asStateFlow()
@@ -186,36 +195,76 @@ object PingAndSpeedTester {
     }
 
     /**
-     * Measures true WARM 1-RTT HTTP 204 latency through a proxy (reuses Keep-Alive TLS socket so
-     * cold TLS handshake overhead does NOT inflate the reported ping!).
+     * Measures true WARM 1-RTT HTTP 204 latency through a proxy:
+     * - Reuses a persistent ConnectionPool per proxy (evicted cleanly on disconnect/server switch)
+     * - CRITICAL: Closes the warm-up response (`r1`) BEFORE issuing the timed probe (`r2`), so OkHttp
+     *   genuinely reuses the SAME already-established tunnel socket instead of opening a cold 5-RTT handshake!
+     * - Uses plain `http://` over SOCKS5/Direct (persistent TCP tunnel) and `https://` CONNECT over HTTP proxy
+     *   so Xray `http-in` keeps a single end-to-end tunnel stream open.
      */
-    fun measureWarmHttp204ViaProxy(proxy: Proxy, timeoutMs: Int = 5000): Int {
-        val client = OkHttpClient.Builder()
-            .proxy(proxy)
-            .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
-            .build()
-        val urls = listOf(
-            "http://www.gstatic.com/generate_204",
-            "http://cp.cloudflare.com/generate_204",
-            "https://www.gstatic.com/generate_204"
-        )
+    fun measureWarmHttp204ViaProxy(proxy: Proxy, timeoutMs: Int = 5000, usePersistentPool: Boolean = true): Int {
+        val poolKey = "${proxy.type()}|${proxy.address()}|$timeoutMs"
+        val client = if (usePersistentPool) {
+            warmPingClients.computeIfAbsent(poolKey) {
+                OkHttpClient.Builder()
+                    .proxy(proxy)
+                    .connectionPool(ConnectionPool(4, 90, TimeUnit.SECONDS))
+                    .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                    .retryOnConnectionFailure(true)
+                    .build()
+            }
+        } else {
+            OkHttpClient.Builder()
+                .proxy(proxy)
+                .connectionPool(ConnectionPool(2, 15, TimeUnit.SECONDS))
+                .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .build()
+        }
+
+        // Over HTTP proxy, HTTPS uses HTTP CONNECT (persistent end-to-end stream); over SOCKS5/direct, HTTP avoids extra TLS RTT!
+        val urls = if (proxy.type() == Proxy.Type.HTTP) {
+            listOf(
+                "https://www.gstatic.com/generate_204",
+                "https://cp.cloudflare.com/generate_204"
+            )
+        } else {
+            listOf(
+                "http://www.gstatic.com/generate_204",
+                "http://cp.cloudflare.com/generate_204",
+                "https://www.gstatic.com/generate_204"
+            )
+        }
+
         for (url in urls) {
             try {
-                // 1st call establishes TCP/TLS tunnel; 2nd call on the SAME Keep-Alive socket measures TRUE 1-RTT delay!
-                val req = Request.Builder().url(url).header("Connection", "keep-alive").build()
-                var firstMs = -1
-                client.newCall(req).execute().use { r1 ->
-                    if (r1.code !in 200..399) return@use
-                    val t0 = System.nanoTime()
-                    client.newCall(req).execute().use { r2 ->
-                        if (r2.code in 200..399) {
-                            firstMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
-                        }
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Connection", "keep-alive")
+                    .header("User-Agent", "KeepConnectPro/1.2.0")
+                    .build()
+
+                // Step 1: If no warm keep-alive socket exists yet, send warm-up & CLOSE IT COMPLETELY first!
+                if (client.connectionPool.idleConnectionCount() == 0) {
+                    val warmOk = client.newCall(req).execute().use { r1 ->
+                        r1.body?.bytes()
+                        r1.code in 200..399
                     }
+                    if (!warmOk) continue
                 }
-                if (firstMs > 0) return firstMs
+
+                // Step 2: Now the socket is back in ConnectionPool — measure TRUE 1-RTT on the reused socket!
+                val t0 = System.nanoTime()
+                val ok = client.newCall(req).execute().use { r2 ->
+                    r2.body?.bytes()
+                    r2.code in 200..399
+                }
+                val rttMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                if (ok) return rttMs
             } catch (_: Throwable) {
+                // Evict stale socket if peer closed idle connection and retry next URL
+                runCatching { client.connectionPool.evictAll() }
             }
         }
         return -2
@@ -315,8 +364,11 @@ object PingAndSpeedTester {
             }
             if (!listening || !proc.isAlive) return@withContext -2
 
-            val httpProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", testPort + 500))
-            val warmRtt = measureWarmHttp204ViaProxy(httpProxy, (timeoutMs - 2200).coerceIn(2400, 5500))
+            val warmRtt = measureWarmHttp204ViaProxy(
+                Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", testPort)),
+                (timeoutMs - 2200).coerceIn(2400, 5500),
+                usePersistentPool = false
+            )
             if (warmRtt > 0) warmRtt else AetherEngine.measureRealSocks5Http204(testPort, (timeoutMs - 2200).coerceIn(2200, 5000)).toInt().let { if (it > 0) it else -2 }
         } catch (_: Throwable) {
             -2

@@ -429,16 +429,16 @@ object TunnelOrchestrator {
         }
 
         var ms = -1L
-        // 1. Local HTTP Proxy -> warm Keep-Alive 1-RTT HTTP 204 (works across Xray, Sing-box, FirefoxVPN, OperaVPN, Aether, DNS)
-        if (cur.localHttpPort in 1024..65535) {
-            ms = com.keepconnect.pro.scanner.PingAndSpeedTester
-                .measureWarmHttp204ViaProxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", cur.localHttpPort)), timeoutMs)
-                .toLong()
-        }
-        // 2. Fallback: raw SOCKS5 warm probe
-        if (ms <= 0L && cur.localSocksPort in 1024..65535) {
+        // 1. Prefer SOCKS5 persistent TCP stream (1-RTT with zero extra TLS/HTTP-proxy overhead!)
+        if (cur.localSocksPort in 1024..65535) {
             ms = com.keepconnect.pro.scanner.PingAndSpeedTester
                 .measureWarmHttp204ViaProxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", cur.localSocksPort)), timeoutMs)
+                .toLong()
+        }
+        // 2. Fallback: HTTP CONNECT persistent tunnel
+        if (ms <= 0L && cur.localHttpPort in 1024..65535) {
+            ms = com.keepconnect.pro.scanner.PingAndSpeedTester
+                .measureWarmHttp204ViaProxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", cur.localHttpPort)), timeoutMs)
                 .toLong()
         }
         // 3. OS-level TUN (e.g. OpenVPN with no local proxy port): direct warm HTTP 204 over active TUN
@@ -1070,9 +1070,14 @@ object TunnelOrchestrator {
                     else -> Proxy.NO_PROXY
                 }
 
-                // 1. Measure real WARM 1-RTT tunnel HTTP 204 latency
+                // 1. Measure real WARM 1-RTT tunnel HTTP 204 latency (prefer persistent SOCKS5 stream)
+                val pingProxy = when {
+                    socksPort in 1024..65535 -> Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))
+                    httpPort in 1024..65535 -> Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", httpPort))
+                    else -> Proxy.NO_PROXY
+                }
                 val gotMs = com.keepconnect.pro.scanner.PingAndSpeedTester
-                    .measureWarmHttp204ViaProxy(proxy, 5500).toLong()
+                    .measureWarmHttp204ViaProxy(pingProxy, 5500).toLong()
                 if (gotMs > 0L && seq == connectSeq.get()) {
                     _liveState.value = _liveState.value.copy(liveLatencyMs = gotMs)
                     _liveState.value.activeServer?.id?.let { AppRepository.updateServerPing(it, gotMs.toInt()) }
@@ -1098,6 +1103,7 @@ object TunnelOrchestrator {
         WindowsSystemIntegration.readSystemNetworkBytesFast()
 
     private fun stopAllEnginesInternal(disableWinProxy: Boolean, flushDns: Boolean) {
+        com.keepconnect.pro.scanner.PingAndSpeedTester.clearWarmPingPool()
         if (disableWinProxy) {
             WindowsSystemIntegration.disengageKillSwitch()
             WindowsSystemIntegration.disableSystemProxy()
