@@ -25,6 +25,10 @@ local_private.properties
 *.p12
 *.pfx
 *.jks
+*.kpcbackup
+vault.dat
+ovpn_auth.tmp
+KeepConnectData/
 *private-key*
 *secret-key*
 .gnupg/

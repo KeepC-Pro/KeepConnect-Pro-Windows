@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Verified
@@ -219,20 +218,6 @@ fun AboutScreen() {
                             AboutInfoRow(tr("سطح دسترسی", "Privileges"), if (isAdmin) "Administrator (TUN & WFP Ready)" else "Standard User")
                             AboutInfoRow(tr("آی‌پی شبکه محلی", "Local LAN IPv4"), lanIp)
                             AboutInfoRow(tr("مسیر داده‌ها", "Data Directory"), AppPaths.appDataDir.absolutePath)
-                        }
-                    }
-
-                    Sculpted3DCard(accent = p.accentAmethyst) {
-                        SectionHeaderRow(
-                            title = tr("کلیدهای میانبر سریع", "Keyboard Shortcuts"),
-                            icon = Icons.Rounded.Keyboard,
-                            accent = p.accentAmethyst
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            AboutInfoRow("Ctrl + V", tr("ورود آنی کانفیگ از کلیپ‌بورد", "Instant Import from Clipboard"))
-                            AboutInfoRow("Ctrl + Shift + S", tr("اسکن آنی کد QR روی صفحه‌نمایش", "Instant Screen QR Code Scanner"))
-                            AboutInfoRow("Ctrl + 1 .. 0", tr("جابه‌جایی سریع بین بخش‌های برنامه", "Quick Switch Between Screens"))
                         }
                     }
 

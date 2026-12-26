@@ -452,17 +452,35 @@ object AppUpdaterManager {
                     runCatching { stageDir.deleteRecursively() }
                     stageDir.mkdirs()
 
-                    val canonicalStage = stageDir.canonicalPath
+                    val canonicalStagePrefix = stageDir.canonicalPath.trimEnd(File.separatorChar) + File.separator
+                    var totalExtractedBytes = 0L
+                    val maxExtractBytes = 512L * 1024L * 1024L
                     ZipInputStream(downloadedFile.inputStream().buffered()).use { zis ->
+                        val buf = ByteArray(16 * 1024)
                         while (true) {
                             val entry = zis.nextEntry ?: break
                             val norm = entry.name.replace('\\', '/').trimStart('/')
+                            if (norm.split('/').any { it == ".." }) {
+                                zis.closeEntry()
+                                continue
+                            }
                             val outFile = File(stageDir, norm)
-                            if (outFile.canonicalPath.startsWith(canonicalStage)) {
+                            val canon = outFile.canonicalPath
+                            if (canon.startsWith(canonicalStagePrefix)) {
                                 if (entry.isDirectory) outFile.mkdirs()
                                 else {
                                     outFile.parentFile?.mkdirs()
-                                    FileOutputStream(outFile).use { fos -> zis.copyTo(fos) }
+                                    FileOutputStream(outFile).use { fos ->
+                                        while (true) {
+                                            val n = zis.read(buf)
+                                            if (n <= 0) break
+                                            totalExtractedBytes += n
+                                            if (totalExtractedBytes > maxExtractBytes) {
+                                                throw SecurityException("ZIP update package exceeded maximum safe extracted size (512 MB)")
+                                            }
+                                            fos.write(buf, 0, n)
+                                        }
+                                    }
                                 }
                             }
                             zis.closeEntry()
@@ -483,19 +501,23 @@ object AppUpdaterManager {
                     }
                     val targetExe = File(targetDir, "KeepConnectPro.exe")
 
+                    fun psSingleQuote(raw: String): String = "'" + raw.replace("'", "''") + "'"
                     val psScript = File(AppPaths.updatesDir, "apply_update.ps1")
                     psScript.writeText(
                         """
                         param()
                         ${'$'}ErrorActionPreference = 'SilentlyContinue'
+                        ${'$'}srcRoot = ${psSingleQuote(sourceRoot.absolutePath)}
+                        ${'$'}dstRoot = ${psSingleQuote(targetDir.absolutePath)}
+                        ${'$'}dstExe  = ${psSingleQuote(targetExe.absolutePath)}
                         for (${'$'}i = 0; ${'$'}i -lt 40; ${'$'}i++) {
                             if (-not (Get-Process -Id $currentPid -ErrorAction SilentlyContinue)) { break }
                             Start-Sleep -Milliseconds 300
                         }
                         Start-Sleep -Milliseconds 400
-                        Copy-Item -Path "${sourceRoot.absolutePath}\*" -Destination "${targetDir.absolutePath}" -Recurse -Force
-                        if (Test-Path "${targetExe.absolutePath}") {
-                            Start-Process -FilePath "${targetExe.absolutePath}"
+                        Get-ChildItem -LiteralPath ${'$'}srcRoot -Force | Copy-Item -Destination ${'$'}dstRoot -Recurse -Force
+                        if (Test-Path -LiteralPath ${'$'}dstExe) {
+                            Start-Process -FilePath ${'$'}dstExe
                         }
                         """.trimIndent(),
                         Charsets.UTF_8

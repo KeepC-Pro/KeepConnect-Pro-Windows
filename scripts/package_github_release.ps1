@@ -52,6 +52,7 @@ Copy-Item $desktopZip $x64Zip -Force
 
 if (Test-Path $SetupExeSrc) {
     Copy-Item $SetupExeSrc (Join-Path $OutDir "KeepConnectPro-$Version-windows-x64-setup.exe") -Force
+    Copy-Item $SetupExeSrc (Join-Path $OutDir "KeepConnectPro-$Version-windows-x64.exe") -Force
 }
 
 Write-Host "=== [2/4] Packaging Native Windows ARM64 Bundle ===" -ForegroundColor Cyan

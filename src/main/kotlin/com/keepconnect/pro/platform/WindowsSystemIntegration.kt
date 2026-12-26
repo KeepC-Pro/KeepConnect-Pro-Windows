@@ -589,8 +589,14 @@ object WindowsSystemIntegration {
             // 3. Allow VPN tunnel virtual subnets (Wintun / Sing-box / OpenVPN)
             runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}TUN", "dir=out", "action=allow", "localip=172.19.0.0/16,172.16.0.0/16,10.8.0.0/16", "profile=any")
 
-            // 4. Allow active VPN server IPs
-            val validIps = allowedServerIps.map { it.trim() }.filter { it.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) }.distinct()
+            // 4. Allow active VPN server IPs (strictly validated IPv4 & IPv6 literals — zero injection surface)
+            val validIps = allowedServerIps
+                .map { it.trim().removeSurrounding("[", "]") }
+                .filter { ip ->
+                    ip.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) ||
+                        (ip.contains(":") && ip.matches(Regex("^[0-9a-fA-F:]+$")))
+                }
+                .distinct()
             if (validIps.isNotEmpty()) {
                 runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}Server", "dir=out", "action=allow", "remoteip=${validIps.joinToString(",")}", "profile=any")
             }

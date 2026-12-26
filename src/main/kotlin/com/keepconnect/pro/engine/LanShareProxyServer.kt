@@ -8,6 +8,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -15,17 +16,27 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Inspects the first byte (`0x05` -> SOCKS5, ASCII -> HTTP Proxy) and forwards into
  * the active local tunnel ports so phones, tablets, consoles, and other PCs on Wi-Fi
  * can share the Windows VPN connection seamlessly.
+ *
+ * Security hardened:
+ * - Accepts ONLY private RFC1918 LAN, link-local & loopback clients (blocks external public IPs).
+ * - Enforces bounded concurrency (128 concurrent connections) & 180s idle timeout to prevent leaks.
  */
 object LanShareProxyServer {
     private val running = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private var pool: ExecutorService? = null
+    private val connPermits = Semaphore(128)
 
     @Volatile
     var activePort: Int = 10890
         private set
 
     val isRunning: Boolean get() = running.get()
+
+    private fun isAllowedLanClient(addr: InetAddress?): Boolean {
+        if (addr == null) return false
+        return addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
+    }
 
     fun start(listenPort: Int, targetSocksPort: Int, targetHttpPort: Int): Boolean {
         stop()
@@ -48,10 +59,25 @@ object LanShareProxyServer {
                     } catch (_: Throwable) {
                         break
                     }
-                    exec.submit { routeClient(client, targetSocksPort, targetHttpPort, exec) }
+                    if (!isAllowedLanClient(client.inetAddress)) {
+                        AppLogger.warn("LANShare", "Blocked non-LAN client attempt from ${client.inetAddress?.hostAddress}")
+                        runCatching { client.close() }
+                        continue
+                    }
+                    if (!connPermits.tryAcquire()) {
+                        runCatching { client.close() }
+                        continue
+                    }
+                    exec.submit {
+                        try {
+                            routeClient(client, targetSocksPort, targetHttpPort, exec)
+                        } finally {
+                            connPermits.release()
+                        }
+                    }
                 }
             }
-            AppLogger.success("LANShare", "Wi-Fi / LAN Dual HTTP+SOCKS5 Proxy listening on 0.0.0.0:$listenPort")
+            AppLogger.success("LANShare", "Wi-Fi / LAN Dual HTTP+SOCKS5 Proxy listening on 0.0.0.0:$listenPort (LAN-only ACL active)")
             true
         } catch (e: Throwable) {
             AppLogger.error("LANShare", "Could not start LAN Share on port $listenPort: ${e.message}")
@@ -94,8 +120,8 @@ object LanShareProxyServer {
             upstream.tcpNoDelay = true
             upstream.connect(InetSocketAddress("127.0.0.1", targetPort), 8_000)
 
-            client.soTimeout = 0
-            upstream.soTimeout = 0
+            client.soTimeout = 180_000
+            upstream.soTimeout = 180_000
 
             val up = upstream
             val closeBoth = {

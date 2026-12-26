@@ -1120,6 +1120,7 @@ object TunnelOrchestrator {
         nativeHttpBridge = null
         tunWrapperProcess?.let { p ->
             runCatching {
+                p.descendants().forEach { runCatching { it.destroyForcibly() } }
                 p.destroy()
                 if (!p.waitFor(600, TimeUnit.MILLISECONDS)) p.destroyForcibly()
             }
@@ -1127,6 +1128,7 @@ object TunnelOrchestrator {
         tunWrapperProcess = null
         nativeProcess?.let { p ->
             runCatching {
+                p.descendants().forEach { runCatching { it.destroyForcibly() } }
                 p.destroy()
                 if (!p.waitFor(800, TimeUnit.MILLISECONDS)) {
                     p.destroyForcibly()

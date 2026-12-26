@@ -49,6 +49,19 @@ import kotlin.math.abs
 
 enum class SpeedTestPhase { IDLE, PING, DOWNLOAD, UPLOAD, DONE, ERROR }
 
+data class SpeedTestHistoryEntry(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val timestampMs: Long = System.currentTimeMillis(),
+    val viaTunnel: Boolean,
+    val serverLabel: String,
+    val countryCode: String,
+    val pingMs: Long,
+    val jitterMs: Long,
+    val downloadMbps: Double,
+    val uploadMbps: Double,
+    val grade: String
+)
+
 data class SpeedTestLiveState(
     val phase: SpeedTestPhase = SpeedTestPhase.IDLE,
     val currentMbps: Double = 0.0,
@@ -59,7 +72,8 @@ data class SpeedTestLiveState(
     val progress: Float = 0f,
     val viaTunnel: Boolean = true,
     val grade: String = "-",
-    val message: String = ""
+    val message: String = "",
+    val speedSamples: List<Double> = emptyList()
 )
 
 object PingAndSpeedTester {
@@ -71,6 +85,13 @@ object PingAndSpeedTester {
 
     private val _speedState = MutableStateFlow(SpeedTestLiveState())
     val speedState: StateFlow<SpeedTestLiveState> = _speedState.asStateFlow()
+
+    private val _speedHistory = MutableStateFlow<List<SpeedTestHistoryEntry>>(emptyList())
+    val speedHistory: StateFlow<List<SpeedTestHistoryEntry>> = _speedHistory.asStateFlow()
+
+    fun clearSpeedHistory() {
+        _speedHistory.value = emptyList()
+    }
 
     fun cancelSpeedTest() {
         cancelSpeed.set(true)
@@ -507,7 +528,13 @@ object PingAndSpeedTester {
                                     if (now - prev > 160_000_000L && elapsed > 0.15 && lastEmitNs.compareAndSet(prev, now)) {
                                         val curMbps = (total * 8.0) / (elapsed * 1_000_000.0)
                                         val p = (0.25f + (elapsed.toFloat() / 6.0f) * 0.40f).coerceIn(0.25f, 0.65f)
-                                        _speedState.value = _speedState.value.copy(currentMbps = curMbps, downloadMbps = curMbps, progress = p)
+                                        val samples = (_speedState.value.speedSamples + curMbps).takeLast(36)
+                                        _speedState.value = _speedState.value.copy(
+                                            currentMbps = curMbps,
+                                            downloadMbps = curMbps,
+                                            progress = p,
+                                            speedSamples = samples
+                                        )
                                     }
                                 }
                             }
@@ -566,6 +593,7 @@ object PingAndSpeedTester {
             else -> "D"
         }
 
+        val finalSamples = (_speedState.value.speedSamples + dlMbps + ulMbps).takeLast(40)
         _speedState.value = SpeedTestLiveState(
             phase = SpeedTestPhase.DONE,
             currentMbps = dlMbps,
@@ -576,8 +604,33 @@ object PingAndSpeedTester {
             progress = 1f,
             viaTunnel = useProxy,
             grade = grade,
-            message = "Completed • Grade $grade"
+            message = "Completed • Grade $grade",
+            speedSamples = finalSamples
         )
+        val live = TunnelOrchestrator.liveState.value
+        val direct = TunnelOrchestrator.directIsp.value
+        val label = if (useProxy) {
+            live.activeServer?.name ?: live.exitLocation.ifBlank { "VPN Tunnel" }
+        } else {
+            direct.directIsp.ifBlank { "Direct ISP" }
+        }
+        val cc = if (useProxy) {
+            live.exitCountryCode.ifBlank { live.activeServer?.countryCode.orEmpty() }
+        } else {
+            direct.directCountryCode
+        }
+        _speedHistory.value = (listOf(
+            SpeedTestHistoryEntry(
+                viaTunnel = useProxy,
+                serverLabel = label,
+                countryCode = cc,
+                pingMs = avgPing,
+                jitterMs = jitter,
+                downloadMbps = dlMbps,
+                uploadMbps = ulMbps,
+                grade = grade
+            )
+        ) + _speedHistory.value).take(20)
         AppLogger.success("SpeedTest", "Done (${if (useProxy) "Tunnel" else "Direct"}): Ping ${avgPing}ms | Down ${"%.1f".format(dlMbps)} Mbps | Up ${"%.1f".format(ulMbps)} Mbps")
     }
 }

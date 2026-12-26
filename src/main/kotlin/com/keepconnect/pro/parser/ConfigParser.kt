@@ -117,6 +117,9 @@ data class ParsedConfig(
                     put("sni", sni.trim())
                     put("alpn", alpn.trim())
                     put("fp", fingerPrint.ifBlank { "chrome" })
+                    if (ech.isNotBlank()) put("ech", ech.trim())
+                    if (allowInsecure) put("allowInsecure", true)
+                    if (finalMaskJson.isNotBlank()) put("fm", finalMaskJson.trim())
                 }
                 "vmess://" + Base64.getEncoder().encodeToString(obj.toString().toByteArray(Charsets.UTF_8))
             }
@@ -130,12 +133,15 @@ data class ParsedConfig(
                 val params = mutableListOf<String>()
                 if (sni.isNotBlank()) params.add("sni=${enc(sni)}")
                 if (alpn.isNotBlank()) params.add("alpn=${enc(alpn)}")
+                if (ech.isNotBlank()) params.add("ech=${enc(ech)}")
                 if (allowInsecure) params.add("insecure=1")
                 if (hy2Obfs.isNotBlank() && hy2Obfs != "none") {
                     params.add("obfs=${enc(hy2Obfs)}")
                     if (hy2ObfsPassword.isNotBlank()) params.add("obfs-password=${enc(hy2ObfsPassword)}")
                 }
                 if (hy2PortHopping.isNotBlank()) params.add("mport=${enc(hy2PortHopping)}")
+                if (hy2UpMbps > 0 && hy2UpMbps != 100) params.add("upmbps=$hy2UpMbps")
+                if (hy2DownMbps > 0 && hy2DownMbps != 100) params.add("downmbps=$hy2DownMbps")
                 val q = if (params.isNotEmpty()) "?${params.joinToString("&")}" else ""
                 "hysteria2://${enc(uuid.trim())}@$hostFmt:$port$q$remark"
             }
@@ -145,6 +151,8 @@ data class ParsedConfig(
                 if (sni.isNotBlank()) params.add("sni=${enc(sni)}")
                 params.add("alpn=${enc(alpn.ifBlank { "h3" })}")
                 params.add("congestion_control=${enc(mode.ifBlank { "bbr" })}")
+                if (serviceName.isNotBlank()) params.add("udp_relay_mode=${enc(serviceName)}")
+                if (ech.isNotBlank()) params.add("ech=${enc(ech)}")
                 if (allowInsecure) params.add("allow_insecure=1")
                 "tuic://${enc(uuid.trim())}:${enc(pass)}@$hostFmt:$port?${params.joinToString("&")}$remark"
             }
@@ -156,12 +164,17 @@ data class ParsedConfig(
                 if (wgLocalAddress.isNotBlank()) params.add("address=${enc(wgLocalAddress)}")
                 if (wgReserved.isNotBlank()) params.add("reserved=${enc(wgReserved)}")
                 params.add("mtu=$wgMtu")
+                if (wgKeepAlive in 5..300) params.add("keepalive=$wgKeepAlive")
                 if (awgJc > 0) {
                     params.add("jc=$awgJc")
                     params.add("jmin=$awgJmin")
                     params.add("jmax=$awgJmax")
                     params.add("s1=$awgS1")
                     params.add("s2=$awgS2")
+                    params.add("h1=$awgH1")
+                    params.add("h2=$awgH2")
+                    params.add("h3=$awgH3")
+                    params.add("h4=$awgH4")
                 }
                 "$scheme://${enc(uuid.trim())}@$hostFmt:$port?${params.joinToString("&")}$remark"
             }
@@ -320,6 +333,7 @@ data class ParsedConfig(
                 if (spiderX.isNotBlank()) params.add("spx=${enc(spiderX)}")
                 if (serviceName.isNotBlank()) params.add("serviceName=${enc(serviceName)}")
                 if (mode.isNotBlank()) params.add("mode=${enc(mode)}")
+                if (tcpHeaderType.isNotBlank() && tcpHeaderType != "none") params.add("headerType=${enc(tcpHeaderType)}")
                 if (ech.isNotBlank()) params.add("ech=${enc(ech)}")
                 if (allowInsecure) params.add("allowInsecure=1")
                 if (finalMaskJson.isNotBlank()) params.add("fm=${enc(finalMaskJson)}")
@@ -692,7 +706,10 @@ object ConfigParser {
                     security = if (tls == "tls") "tls" else "none",
                     sni = obj.optString("sni", "").trim(),
                     alpn = obj.optString("alpn", "").trim(),
-                    fingerPrint = obj.optString("fp", "chrome").ifBlank { "chrome" }
+                    fingerPrint = obj.optString("fp", "chrome").ifBlank { "chrome" },
+                    ech = obj.optString("ech", "").trim(),
+                    allowInsecure = obj.optBoolean("allowInsecure", false) || obj.optString("allowInsecure", "") == "1",
+                    finalMaskJson = obj.optString("fm", obj.optString("finalmask", "")).trim()
                 )
             } catch (_: Throwable) {
                 null

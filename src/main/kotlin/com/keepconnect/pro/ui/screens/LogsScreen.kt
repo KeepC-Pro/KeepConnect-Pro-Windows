@@ -1,24 +1,28 @@
 package com.keepconnect.pro.ui.screens
 
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -35,22 +39,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.keepconnect.pro.platform.AppLogger
 import com.keepconnect.pro.platform.AppPaths
 import com.keepconnect.pro.platform.LogLevel
 import com.keepconnect.pro.ui.components.DesktopToastManager
+import com.keepconnect.pro.ui.components.DogLogBrandIcon
 import com.keepconnect.pro.ui.components.Sculpted3DCard
 import com.keepconnect.pro.ui.components.SculptedButton
 import com.keepconnect.pro.ui.components.SculptedChip
 import com.keepconnect.pro.ui.components.SculptedWell
-import com.keepconnect.pro.ui.components.SectionIconBadge
 import com.keepconnect.pro.ui.theme.LocalKeepPalette
 import com.keepconnect.pro.ui.theme.tr
 import java.awt.Desktop
@@ -64,7 +72,7 @@ fun LogsScreen() {
     var searchQuery by remember { mutableStateOf("") }
     var levelFilter by remember { mutableStateOf<LogLevel?>(null) }
     var autoScroll by remember { mutableStateOf(true) }
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
 
     val filteredLogs = remember(logs, searchQuery, levelFilter) {
         val q = searchQuery.trim().lowercase()
@@ -74,12 +82,32 @@ fun LogsScreen() {
                 entry.tag.lowercase().contains(q) ||
                 entry.message.lowercase().contains(q)
             levelOk && queryOk
+        }.takeLast(1200)
+    }
+
+    // Build one unified colorized AnnotatedString inside SelectionContainer so the user can
+    // freely drag-highlight ANY word, partial line, or multi-line block and press Ctrl+C!
+    val annotatedLogs = remember(filteredLogs, p) {
+        buildAnnotatedString {
+            filteredLogs.forEachIndexed { idx, entry ->
+                val col = when (entry.level) {
+                    LogLevel.SUCCESS -> p.emerald
+                    LogLevel.WARN -> p.accentGold
+                    LogLevel.ERROR -> p.danger
+                    LogLevel.CORE -> p.accentCyan
+                    LogLevel.INFO -> p.textPrimary
+                }
+                withStyle(SpanStyle(color = col)) {
+                    append(entry.formattedLine())
+                }
+                if (idx < filteredLogs.lastIndex) append("\n")
+            }
         }
     }
 
     LaunchedEffect(filteredLogs.size, autoScroll) {
         if (autoScroll && filteredLogs.isNotEmpty()) {
-            listState.scrollToItem(filteredLogs.lastIndex)
+            scrollState.scrollTo(scrollState.maxValue)
         }
     }
 
@@ -90,7 +118,7 @@ fun LogsScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Toolbar Card
-        Sculpted3DCard(accent = p.accentAmethyst, padding = PaddingValues(14.dp)) {
+        Sculpted3DCard(accent = p.accentGold, padding = PaddingValues(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -98,30 +126,58 @@ fun LogsScreen() {
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
-                    SectionIconBadge(icon = Icons.AutoMirrored.Rounded.Article, accent = p.accentAmethyst, size = 36.dp, iconSize = 20.dp)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(p.accentGold.copy(alpha = 0.16f))
+                            .border(0.95.dp, p.accentGold.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                    ) {
+                        DogLogBrandIcon(size = 28.dp)
+                    }
                     Column {
-                        Text(
-                            text = tr("گزارش‌ها و لاگ زنده برنامه", "Live Application & Core Logs"),
-                            color = p.textPrimary,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Black
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "DogLog",
+                                color = p.textPrimary,
+                                fontSize = 16.5.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(p.accentCyan.copy(alpha = 0.15f))
+                                    .border(0.7.dp, p.accentCyan.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = tr("انتخاب آزاد با موس + Ctrl+C", "Drag to Select + Ctrl+C"),
+                                    color = p.accentCyan,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                         Text(
                             text = tr(
-                                "نمایش ${filteredLogs.size} از ${logs.size} رویداد ثبت‌شده",
-                                "Showing ${filteredLogs.size} of ${logs.size} log entries"
+                                "نمایش ${filteredLogs.size} از ${logs.size} رویداد زنده هسته‌ها و برنامه",
+                                "Showing ${filteredLogs.size} of ${logs.size} live application & core events"
                             ),
                             color = p.textMuted,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.2.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SculptedButton(
-                        text = tr("کپی لاگ‌ها", "Copy Logs"),
+                        text = tr("کپی کل لاگ", "Copy All"),
                         icon = Icons.Rounded.ContentCopy,
                         height = 36.dp,
                         onClick = {
@@ -146,7 +202,7 @@ fun LogsScreen() {
                         colorEnd = Color(0xFFB91C1C),
                         onClick = {
                             AppLogger.clear()
-                            DesktopToastManager.show("Logs cleared")
+                            DesktopToastManager.show("DogLog cleared")
                         }
                     )
                 }
@@ -162,7 +218,7 @@ fun LogsScreen() {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text(tr("جستجو در لاگ‌ها...", "Filter logs by tag or message..."), fontSize = 12.sp) },
+                    placeholder = { Text(tr("جستجو در DogLog...", "Filter logs by tag or message..."), fontSize = 12.sp) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -188,9 +244,9 @@ fun LogsScreen() {
             }
         }
 
-        // Full-Screen Live Log Viewer
+        // Full-Screen Freely Selectable & Copyable Live Log Viewer
         Sculpted3DCard(
-            accent = p.accentAmethyst,
+            accent = p.accentGold,
             modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
             SculptedWell(
@@ -204,26 +260,25 @@ fun LogsScreen() {
                         fontSize = 12.5.sp
                     )
                 } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        items(filteredLogs, key = { it.id }) { entry ->
-                            val col = when (entry.level) {
-                                LogLevel.SUCCESS -> p.emerald
-                                LogLevel.WARN -> p.accentGold
-                                LogLevel.ERROR -> p.danger
-                                LogLevel.CORE -> p.accentCyan
-                                LogLevel.INFO -> p.textPrimary
-                            }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        SelectionContainer(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(end = 12.dp)
+                                .verticalScroll(scrollState)
+                        ) {
                             Text(
-                                text = entry.formattedLine(),
-                                color = col,
-                                fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace
+                                text = annotatedLogs,
+                                fontSize = 11.8.sp,
+                                lineHeight = 18.sp,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
+                        VerticalScrollbar(
+                            adapter = rememberScrollbarAdapter(scrollState),
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
+                        )
                     }
                 }
             }

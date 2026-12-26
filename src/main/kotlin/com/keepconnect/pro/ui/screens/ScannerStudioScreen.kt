@@ -55,12 +55,10 @@ import com.keepconnect.pro.scanner.CleanIpResult
 import com.keepconnect.pro.scanner.CleanIpScanner
 import com.keepconnect.pro.scanner.DnsBenchmarkItem
 import com.keepconnect.pro.scanner.NetworkDiagnosticTools
-import com.keepconnect.pro.scanner.PingAndSpeedTester
 import com.keepconnect.pro.scanner.PortScanItem
 import com.keepconnect.pro.scanner.PrivacyAuditResult
 import com.keepconnect.pro.scanner.SniRealityResult
 import com.keepconnect.pro.scanner.SniRealityScanner
-import com.keepconnect.pro.scanner.SpeedTestPhase
 import com.keepconnect.pro.scanner.TlsDeepInspectResult
 import com.keepconnect.pro.scanner.WhoisGeoResult
 import com.keepconnect.pro.storage.AppRepository
@@ -70,7 +68,6 @@ import com.keepconnect.pro.ui.components.SculptedButton
 import com.keepconnect.pro.ui.components.SculptedChip
 import com.keepconnect.pro.ui.components.SculptedWell
 import com.keepconnect.pro.ui.components.SectionHeaderRow
-import com.keepconnect.pro.ui.components.SpeedometerGauge3D
 import com.keepconnect.pro.ui.theme.LocalKeepPalette
 import com.keepconnect.pro.ui.theme.tr
 import kotlinx.coroutines.launch
@@ -80,7 +77,6 @@ fun ScannerStudioScreen() {
     val p = LocalKeepPalette.current
     var activeTool by remember { mutableStateOf(0) }
     val tabs = listOf(
-        Triple(tr("تست سرعت Pro", "SpeedTest Pro"), Icons.Rounded.Speed, p.accentCyan),
         Triple(tr("اسکنر آی‌پی تمیز", "Clean IP Scanner"), Icons.Rounded.Radar, p.emerald),
         Triple(tr("اسکنر SNI / Reality", "SNI & Reality"), Icons.Rounded.TrackChanges, p.accentGold),
         Triple(tr("DNS و نشت حریم", "DNS & Leak Audit"), Icons.Rounded.Dns, p.accentAmethyst),
@@ -94,7 +90,7 @@ fun ScannerStudioScreen() {
     ) {
         Sculpted3DCard(accent = tabs[activeTool].third, padding = PaddingValues(14.dp)) {
             SectionHeaderRow(
-                title = tr("استودیو اسکنر و ابزارهای تست شبکه", "Scanner Studio & Network Diagnostics"),
+                title = tr("استودیو اسکنر و ابزارهای تشخیص شبکه", "Scanner Studio & Network Diagnostics"),
                 subtitle = tabs[activeTool].first,
                 icon = tabs[activeTool].second,
                 accent = tabs[activeTool].third
@@ -116,90 +112,11 @@ fun ScannerStudioScreen() {
         }
 
         when (activeTool) {
-            0 -> SpeedTestTab()
-            1 -> CleanIpTab()
-            2 -> SniScannerTab()
-            3 -> DnsLeakTab()
-            4 -> TlsPortTab()
+            0 -> CleanIpTab()
+            1 -> SniScannerTab()
+            2 -> DnsLeakTab()
+            3 -> TlsPortTab()
             else -> WhoisTab()
-        }
-    }
-}
-
-@Composable
-private fun SpeedTestTab() {
-    val p = LocalKeepPalette.current
-    val scope = rememberCoroutineScope()
-    val state by PingAndSpeedTester.speedState.collectAsState()
-    val live by TunnelOrchestrator.liveState.collectAsState()
-    var viaTunnel by remember { mutableStateOf(true) }
-
-    val running = state.phase in setOf(SpeedTestPhase.PING, SpeedTestPhase.DOWNLOAD, SpeedTestPhase.UPLOAD)
-
-    Sculpted3DCard(accent = p.accentCyan, modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SculptedChip(tr("از طریق تونل VPN", "Via Active Tunnel"), viaTunnel, { viaTunnel = true })
-                SculptedChip(tr("اینترنت مستقیم", "Direct ISP"), !viaTunnel, { viaTunnel = false }, accent = p.accentGold)
-            }
-            SculptedButton(
-                text = if (running) tr("توقف تست", "Stop Test") else tr("شروع تست سرعت", "Start SpeedTest"),
-                icon = if (running) Icons.Rounded.Stop else Icons.Rounded.Speed,
-                colorStart = if (running) p.danger else p.accentCyan,
-                colorEnd = if (running) Color(0xFFB91C1C) else p.emerald,
-                onClick = {
-                    if (running) {
-                        PingAndSpeedTester.cancelSpeedTest()
-                    } else {
-                        scope.launch {
-                            val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                            PingAndSpeedTester.runSpeedTest(viaTunnel = viaTunnel, activeSocksPort = port)
-                        }
-                    }
-                }
-            )
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            SpeedometerGauge3D(
-                mbps = if (state.phase == SpeedTestPhase.UPLOAD) state.uploadMbps else state.currentMbps,
-                label = when (state.phase) {
-                    SpeedTestPhase.PING -> "PING"
-                    SpeedTestPhase.DOWNLOAD -> "DOWNLOAD"
-                    SpeedTestPhase.UPLOAD -> "UPLOAD"
-                    SpeedTestPhase.DONE -> "GRADE ${state.grade}"
-                    else -> "READY"
-                }
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.width(340.dp)) {
-                MetricBox(tr("پینگ (Latency)", "Ping"), if (state.pingMs > 0) "${state.pingMs} ms" else "--", p.emerald)
-                MetricBox(tr("جیتر (Jitter)", "Jitter"), if (state.jitterMs >= 0) "${state.jitterMs} ms" else "--", p.accentGold)
-                MetricBox(tr("سرعت دانلود", "Download"), String.format(java.util.Locale.US, "%.2f Mbps", state.downloadMbps), p.accentCyan)
-                MetricBox(tr("سرعت آپلود", "Upload"), String.format(java.util.Locale.US, "%.2f Mbps", state.uploadMbps), p.accentAmethyst)
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        LinearProgressIndicator(
-            progress = { state.progress },
-            color = p.accentCyan,
-            trackColor = p.wellBg,
-            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
-        )
-        if (state.message.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Text(state.message, color = p.textMuted, fontSize = 12.sp)
         }
     }
 }

@@ -564,3 +564,89 @@ fun ConnectHubBrandIcon(
         )
     }
 }
+
+/**
+ * Custom DogLog emblem: expressive 3D-styled friendly dog face with floppy ears,
+ * warm golden-amber gradient coat, glossy eyes, cute nose & smile.
+ */
+@Composable
+fun DogLogBrandIcon(
+    size: Dp = 22.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w * 0.50f
+        val cy = h * 0.54f
+        val r = this.size.minDimension * 0.36f
+
+        // Left & right floppy ears (warm chestnut brown)
+        val earBrush = Brush.verticalGradient(listOf(Color(0xFFB45309), Color(0xFF78350F)))
+        val leftEar = Path().apply {
+            moveTo(cx - r * 0.72f, cy - r * 0.58f)
+            cubicTo(cx - r * 1.28f, cy - r * 0.54f, cx - r * 1.32f, cy + r * 0.42f, cx - r * 0.92f, cy + r * 0.62f)
+            cubicTo(cx - r * 0.68f, cy + r * 0.72f, cx - r * 0.58f, cy + r * 0.14f, cx - r * 0.58f, cy - r * 0.25f)
+            close()
+        }
+        val rightEar = Path().apply {
+            moveTo(cx + r * 0.72f, cy - r * 0.58f)
+            cubicTo(cx + r * 1.28f, cy - r * 0.54f, cx + r * 1.32f, cy + r * 0.42f, cx + r * 0.92f, cy + r * 0.62f)
+            cubicTo(cx + r * 0.68f, cy + r * 0.72f, cx + r * 0.58f, cy + r * 0.14f, cx + r * 0.58f, cy - r * 0.25f)
+            close()
+        }
+        drawPath(leftEar, brush = earBrush)
+        drawPath(rightEar, brush = earBrush)
+
+        // Head base (warm golden-amber coat)
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFFDE68A), Color(0xFFF59E0B), Color(0xFFD97706)),
+                center = Offset(cx - r * 0.12f, cy - r * 0.24f),
+                radius = r * 1.25f
+            ),
+            topLeft = Offset(cx - r * 0.86f, cy - r * 0.84f),
+            size = Size(r * 1.72f, r * 1.62f)
+        )
+
+        // Cream snout patch
+        drawOval(
+            brush = Brush.verticalGradient(listOf(Color(0xFFFFFBEB), Color(0xFFFEF3C7))),
+            topLeft = Offset(cx - r * 0.50f, cy - r * 0.04f),
+            size = Size(r * 1.00f, r * 0.76f)
+        )
+
+        // Glossy dark eyes with tiny specular shine
+        val eyeR = (r * 0.15f).coerceAtLeast(1.3.dp.toPx())
+        val leftEye = Offset(cx - r * 0.34f, cy - r * 0.18f)
+        val rightEye = Offset(cx + r * 0.34f, cy - r * 0.18f)
+        drawCircle(Color(0xFF1E1B4B), radius = eyeR, center = leftEye)
+        drawCircle(Color(0xFF1E1B4B), radius = eyeR, center = rightEye)
+        drawCircle(Color.White, radius = eyeR * 0.36f, center = Offset(leftEye.x - eyeR * 0.28f, leftEye.y - eyeR * 0.28f))
+        drawCircle(Color.White, radius = eyeR * 0.36f, center = Offset(rightEye.x - eyeR * 0.28f, rightEye.y - eyeR * 0.28f))
+
+        // Cute dark button nose
+        drawOval(
+            color = Color(0xFF1F2937),
+            topLeft = Offset(cx - r * 0.22f, cy + r * 0.06f),
+            size = Size(r * 0.44f, r * 0.28f)
+        )
+
+        // Friendly tongue / smile accent
+        drawArc(
+            color = Color(0xFFFB7185),
+            startAngle = 15f,
+            sweepAngle = 150f,
+            useCenter = true,
+            topLeft = Offset(cx - r * 0.14f, cy + r * 0.36f),
+            size = Size(r * 0.28f, r * 0.26f)
+        )
+        drawLine(
+            color = Color(0xFF451A03),
+            start = Offset(cx, cy + r * 0.30f),
+            end = Offset(cx, cy + r * 0.46f),
+            strokeWidth = (r * 0.09f).coerceAtLeast(1.dp.toPx()),
+            cap = StrokeCap.Round
+        )
+    }
+}

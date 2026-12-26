@@ -303,6 +303,56 @@ object AppRepository {
         }
     }
 
+    /**
+     * Atomically applies restored servers, subscriptions and settings from BackupRestoreManager.
+     */
+    fun applyRestoredState(
+        restoredServers: List<ServerNode>,
+        restoredSubscriptions: List<SubscriptionSource>,
+        restoredSettings: AppSettingsState?,
+        selectedServerIdOverride: String?,
+        replaceExisting: Boolean
+    ): Pair<Int, Int> {
+        synchronized(fileLock) {
+            val finalServers = if (replaceExisting) {
+                val protectedKept = _servers.value.filter { it.isExportProtected }
+                val seen = protectedKept.map { "${it.protocol}:${it.address}:${it.port}:${it.name}" }.toHashSet()
+                protectedKept + restoredServers.filter { !it.isExportProtected && seen.add("${it.protocol}:${it.address}:${it.port}:${it.name}") }
+            } else {
+                val existing = _servers.value
+                val seen = existing.map { "${it.protocol}:${it.address}:${it.port}:${it.name}" }.toHashSet()
+                existing + restoredServers.filter { !it.isExportProtected && seen.add("${it.protocol}:${it.address}:${it.port}:${it.name}") }
+            }
+
+            val finalSubs = if (replaceExisting) {
+                restoredSubscriptions
+            } else {
+                val existing = _subscriptions.value
+                val seenUrls = existing.map { it.url.trim().lowercase() }.toHashSet()
+                existing + restoredSubscriptions.filter { seenUrls.add(it.url.trim().lowercase()) }
+            }
+
+            _servers.value = finalServers
+            saveServersToDisk(finalServers)
+
+            _subscriptions.value = finalSubs
+            saveSubscriptionsToDisk(finalSubs)
+
+            if (restoredSettings != null) {
+                _settings.value = restoredSettings
+                saveSettingsToPrefs(restoredSettings)
+            }
+
+            val targetSel = selectedServerIdOverride?.takeIf { id -> finalServers.any { it.id == id } }
+                ?: finalServers.firstOrNull()?.id.orEmpty()
+            if (targetSel.isNotBlank()) {
+                selectServer(targetSel)
+            }
+
+            return restoredServers.size to restoredSubscriptions.size
+        }
+    }
+
     private fun loadSettingsFromPrefs(): AppSettingsState {
         return AppSettingsState(
             themeMode = ThemeMode.fromKey(DesktopPrefs.getString("theme_mode", ThemeMode.AURORA_3D.key)),

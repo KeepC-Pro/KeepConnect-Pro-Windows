@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -71,9 +72,11 @@ import com.keepconnect.pro.platform.GeoAndQrUtils
 import com.keepconnect.pro.platform.WindowsSystemIntegration
 import com.keepconnect.pro.scanner.PingAndSpeedTester
 import com.keepconnect.pro.storage.AppRepository
+import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
 import com.keepconnect.pro.ui.components.FlowerOfLifeHeroMedallion
 import com.keepconnect.pro.ui.components.LiveTrafficAreaChart
+import com.keepconnect.pro.ui.components.ProConfigEditorDialog
 import com.keepconnect.pro.ui.components.ProtocolBadge
 import com.keepconnect.pro.ui.components.Sculpted3DCard
 import com.keepconnect.pro.ui.components.SculptedButton
@@ -103,6 +106,7 @@ fun DashboardScreen() {
     var isPingingAll by remember { mutableStateOf(false) }
     var isTestingActivePing by remember { mutableStateOf(false) }
     var pingingNodeIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var editingNode by remember { mutableStateOf<com.keepconnect.pro.model.ServerNode?>(null) }
     var localLanIps by remember { mutableStateOf<List<String>>(emptyList()) }
     var elapsedSeconds by remember { mutableStateOf(0L) }
     val isAdmin = remember { WindowsSystemIntegration.isRunningAsAdmin() }
@@ -543,15 +547,23 @@ fun DashboardScreen() {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = if (directIsp.directLocation.isNotBlank()) {
-                                    "${GeoAndQrUtils.countryCodeToFlag(directIsp.directCountryCode)} ${directIsp.directLocation}"
-                                } else tr("مستقیم (بدون VPN)", "Direct Line"),
-                                color = p.textMuted,
-                                fontSize = 10.2.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (directIsp.directCountryCode.isNotBlank()) {
+                                    CountryFlagIcon(countryCode = directIsp.directCountryCode, width = 18.dp, height = 13.dp, cornerRadius = 3.dp)
+                                }
+                                Text(
+                                    text = if (directIsp.directLocation.isNotBlank()) {
+                                        directIsp.directLocation
+                                    } else tr("مستقیم (بدون VPN)", "Direct Line"),
+                                    color = p.textMuted,
+                                    fontSize = 10.2.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         // Tile 2: Direct IP ISP (Your Public IP)
@@ -638,19 +650,27 @@ fun DashboardScreen() {
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.ExtraBold
                                 )
-                                Text(
-                                    text = if (hasExit) {
-                                        "${GeoAndQrUtils.countryCodeToFlag(live.exitCountryCode)} ${live.exitIp}  •  ${live.exitLocation}"
-                                    } else {
-                                        tr("پس از اتصال به VPN نمایش داده می‌شود", "Appears automatically once connected")
-                                    },
-                                    color = p.textPrimary,
-                                    fontSize = 12.5.sp,
-                                    fontFamily = if (hasExit) FontFamily.Monospace else FontFamily.Default,
-                                    fontWeight = FontWeight.Black,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (hasExit) {
+                                        CountryFlagIcon(countryCode = live.exitCountryCode, width = 20.dp, height = 14.dp, cornerRadius = 3.dp)
+                                    }
+                                    Text(
+                                        text = if (hasExit) {
+                                            "${live.exitIp}  •  ${live.exitLocation}"
+                                        } else {
+                                            tr("پس از اتصال به VPN نمایش داده می‌شود", "Appears automatically once connected")
+                                        },
+                                        color = p.textPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontFamily = if (hasExit) FontFamily.Monospace else FontFamily.Default,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = if (hasExit) {
                                         "Exit ISP: ${live.exitIsp.ifBlank { "Verified Tunnel Exit" }}"
@@ -791,9 +811,11 @@ fun DashboardScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = GeoAndQrUtils.countryCodeToFlag(node.countryCode),
-                                fontSize = 18.sp
+                            CountryFlagIcon(
+                                countryCode = node.countryCode,
+                                width = 26.dp,
+                                height = 18.dp,
+                                cornerRadius = 4.dp
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -869,6 +891,20 @@ fun DashboardScreen() {
                                 )
                             }
 
+                            if (!node.isExportProtected) {
+                                IconButton(
+                                    onClick = { editingNode = node },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit Config",
+                                        tint = p.accentAmethyst,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
                             IconButton(
                                 onClick = { AppRepository.toggleFavorite(node.id) },
                                 modifier = Modifier.size(26.dp)
@@ -889,6 +925,21 @@ fun DashboardScreen() {
                 )
             }
         }
+    }
+
+    editingNode?.let { srv ->
+        ProConfigEditorDialog(
+            server = srv,
+            onDismiss = { editingNode = null },
+            onSave = { updated ->
+                AppRepository.addOrUpdateServer(updated)
+                if (TunnelOrchestrator.isConnected && live.activeServer?.id == updated.id) {
+                    TunnelOrchestrator.connect(updated)
+                }
+                DesktopToastManager.show("Config saved: ${updated.name}")
+                editingNode = null
+            }
+        )
     }
 }
 

@@ -293,6 +293,8 @@ object OpenVpnEngine {
                             when {
                                 lower.contains("initialization sequence completed") -> {
                                     initCompleted.set(true)
+                                    // Immediately scrub plaintext credentials file once handshake succeeds
+                                    secureDeleteAuthFile()
                                     _liveState.value = _liveState.value.copy(
                                         running = true,
                                         connected = true,
@@ -380,10 +382,23 @@ object OpenVpnEngine {
         }
     }
 
+    private fun secureDeleteAuthFile() {
+        val f = activeAuthFile ?: File(AppPaths.configsDir, "ovpn_auth.tmp")
+        activeAuthFile = null
+        runCatching {
+            if (f.isFile) {
+                val len = f.length().coerceIn(64L, 65536L).toInt()
+                f.writeBytes(ByteArray(len))
+                f.delete()
+            }
+        }
+    }
+
     fun stop() {
         val p = activeProcess
         activeProcess = null
         if (p != null) {
+            runCatching { p.descendants().forEach { runCatching { it.destroyForcibly() } } }
             runCatching { p.destroy() }
             runCatching {
                 if (!p.waitFor(1200, java.util.concurrent.TimeUnit.MILLISECONDS)) {
@@ -391,8 +406,7 @@ object OpenVpnEngine {
                 }
             }
         }
-        runCatching { activeAuthFile?.delete() }
-        activeAuthFile = null
+        secureDeleteAuthFile()
         _liveState.value = OpenVpnLiveState(
             running = false,
             connected = false,

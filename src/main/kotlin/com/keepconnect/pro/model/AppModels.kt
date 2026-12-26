@@ -63,10 +63,12 @@ enum class DesktopTab {
     OPENVPN,
     SNI_SPOOFING,
     GAME_BOOSTER,
+    SPEED_TEST,
     SCANNERS,
+    SETTINGS,
+    BACKUP_RESTORE,
     CORES,
     LOGS,
-    SETTINGS,
     ABOUT
 }
 

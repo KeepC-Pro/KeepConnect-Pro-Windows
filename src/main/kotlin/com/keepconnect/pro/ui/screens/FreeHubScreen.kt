@@ -65,6 +65,7 @@ import com.keepconnect.pro.scanner.FinderScanDepth
 import com.keepconnect.pro.scanner.FreeConfigFinder
 import com.keepconnect.pro.storage.AppRepository
 import com.keepconnect.pro.ui.components.AetherBrandIcon
+import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
 import com.keepconnect.pro.ui.components.DnsTunnelBrandIcon
 import com.keepconnect.pro.ui.components.FirefoxBrandIcon
@@ -480,7 +481,7 @@ fun FreeHubScreen() {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(GeoAndQrUtils.countryCodeToFlag(item.countryCode), fontSize = 18.sp)
+                                CountryFlagIcon(countryCode = item.countryCode, width = 25.dp, height = 18.dp, cornerRadius = 4.dp)
                                 ProtocolBadge(item.protocol)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.name, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

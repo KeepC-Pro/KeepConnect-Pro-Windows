@@ -81,6 +81,7 @@ import com.keepconnect.pro.platform.GeoAndQrUtils
 import com.keepconnect.pro.platform.WindowsGameOptimizer
 import com.keepconnect.pro.platform.WindowsSystemIntegration
 import com.keepconnect.pro.storage.AppRepository
+import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
 import com.keepconnect.pro.ui.components.OpenVpnBrandIcon
 import com.keepconnect.pro.ui.components.Sculpted3DCard
@@ -240,14 +241,32 @@ fun GameBoosterScreen() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GamePingBoosterEngine.GAME_REGIONS.forEach { reg ->
-                        SculptedChip(
-                            label = "${GeoAndQrUtils.countryCodeToFlag(reg.countryCode)} ${reg.name.substringBefore(" ")}",
-                            selected = hudRegion.id == reg.id,
-                            onClick = {
-                                hudRegion = reg
-                                if (hud.monitoring) GamePingBoosterEngine.startLiveHudMonitor(reg, hudViaTunnel)
-                            }
-                        )
+                        val isSel = hudRegion.id == reg.id
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSel) p.accentCyan.copy(alpha = 0.20f) else p.wellBg)
+                                .border(
+                                    width = if (isSel) 1.dp else 0.75.dp,
+                                    color = if (isSel) p.accentCyan else p.cardBorder.copy(alpha = 0.55f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    hudRegion = reg
+                                    if (hud.monitoring) GamePingBoosterEngine.startLiveHudMonitor(reg, hudViaTunnel)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CountryFlagIcon(countryCode = reg.countryCode, width = 18.dp, height = 13.dp, cornerRadius = 3.dp)
+                            Text(
+                                text = reg.name.substringBefore(" "),
+                                color = if (isSel) p.accentCyan else p.textPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.width(10.dp))
@@ -500,7 +519,7 @@ fun GameBoosterScreen() {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Text(GeoAndQrUtils.countryCodeToFlag(res.region.countryCode), fontSize = 18.sp)
+                                        CountryFlagIcon(countryCode = res.region.countryCode, width = 25.dp, height = 18.dp, cornerRadius = 4.dp)
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(res.region.name, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                             Text(res.region.popularGames, color = p.textMuted, fontSize = 10.sp)

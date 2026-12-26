@@ -82,7 +82,9 @@ import com.keepconnect.pro.model.SubscriptionSource
 import com.keepconnect.pro.platform.GeoAndQrUtils
 import com.keepconnect.pro.scanner.PingAndSpeedTester
 import com.keepconnect.pro.storage.AppRepository
+import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
+import com.keepconnect.pro.ui.components.ProConfigEditorDialog
 import com.keepconnect.pro.ui.components.ProtocolBadge
 import com.keepconnect.pro.ui.components.QrCodePreviewBox
 import com.keepconnect.pro.ui.components.Sculpted3DCard
@@ -134,8 +136,6 @@ fun ServersScreen() {
     var qrServer by remember { mutableStateOf<ServerNode?>(null) }
     var exportJsonModal by remember { mutableStateOf<Pair<String, String>?>(null) }
     var editingServer by remember { mutableStateOf<ServerNode?>(null) }
-    var editName by remember { mutableStateOf("") }
-    var editRawConfig by remember { mutableStateOf("") }
 
     val protocols = listOf("ALL", "VLESS", "VMESS", "TROJAN", "HYSTERIA2", "TUIC", "SHADOWSOCKS", "WIREGUARD", "OPENVPN", "AETHER", "STORMDNS", "MASTERDNS", "VAYDNS", "SLIPSTREAM", "DNSTT", "FIREFOXVPN", "OPERAVPN", "SERVERLESS", "SSH")
     val groups = remember(servers) { listOf("ALL") + servers.map { it.groupName.ifBlank { "Default" } }.distinct() }
@@ -639,7 +639,7 @@ fun ServersScreen() {
                             colors = CheckboxDefaults.colors(checkedColor = p.accentAmethyst),
                             modifier = Modifier.size(22.dp)
                         )
-                        Text(GeoAndQrUtils.countryCodeToFlag(node.countryCode), fontSize = 19.sp)
+                        CountryFlagIcon(countryCode = node.countryCode, width = 26.dp, height = 18.dp, cornerRadius = 4.dp)
                         ProtocolBadge(node.protocol)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(node.name, color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -746,11 +746,7 @@ fun ServersScreen() {
                             }
                         } else {
                             IconButton(
-                                onClick = {
-                                    editingServer = node
-                                    editName = node.name
-                                    editRawConfig = node.rawConfig
-                                },
+                                onClick = { editingServer = node },
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = p.accentAmethyst, modifier = Modifier.size(17.dp))
@@ -941,51 +937,19 @@ fun ServersScreen() {
         )
     }
 
-    // Edit Server Config Modal
+    // Full Multi-Protocol Pro Config Editor Modal
     editingServer?.let { srv ->
-        AlertDialog(
-            onDismissRequest = { editingServer = null },
-            title = { Text(tr("ویرایش سرور", "Edit Server Config")) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        label = { Text(tr("نام نمایشی سرور", "Display Name")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editRawConfig,
-                        onValueChange = { editRawConfig = it },
-                        label = { Text(tr("لینک کانفیگ یا JSON", "Raw URI / JSON")) },
-                        minLines = 4,
-                        maxLines = 8,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+        ProConfigEditorDialog(
+            server = srv,
+            onDismiss = { editingServer = null },
+            onSave = { updated ->
+                AppRepository.addOrUpdateServer(updated)
+                if (TunnelOrchestrator.isConnected && live.activeServer?.id == updated.id) {
+                    TunnelOrchestrator.connect(updated)
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val parsed = com.keepconnect.pro.parser.ConfigParser.parse(editRawConfig.trim())
-                    if (parsed != null) {
-                        AppRepository.addOrUpdateServer(
-                            srv.copy(
-                                name = editName.trim().ifBlank { parsed.name.ifBlank { srv.name } },
-                                address = parsed.server,
-                                port = parsed.port,
-                                protocol = parsed.protocol.uppercase(),
-                                rawConfig = editRawConfig.trim()
-                            )
-                        )
-                        DesktopToastManager.show("Server updated")
-                        editingServer = null
-                    } else {
-                        DesktopToastManager.show("Invalid config syntax", error = true)
-                    }
-                }) { Text(tr("ذخیره تغییرات", "Save")) }
-            },
-            dismissButton = { TextButton(onClick = { editingServer = null }) { Text(tr("انصراف", "Cancel")) } }
+                DesktopToastManager.show("Config saved: ${updated.name}")
+                editingServer = null
+            }
         )
     }
 

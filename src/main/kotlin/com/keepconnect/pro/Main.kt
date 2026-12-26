@@ -22,8 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dns
@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Translate
@@ -102,10 +103,12 @@ import com.keepconnect.pro.ui.components.ConnectHubBrandIcon
 import com.keepconnect.pro.ui.components.DesktopToastHost
 import com.keepconnect.pro.ui.components.DesktopToastManager
 import com.keepconnect.pro.ui.components.DnsTunnelBrandIcon
+import com.keepconnect.pro.ui.components.DogLogBrandIcon
 import com.keepconnect.pro.ui.components.OpenVpnBrandIcon
 import com.keepconnect.pro.ui.components.SculptedButton
 import com.keepconnect.pro.ui.screens.AboutScreen
 import com.keepconnect.pro.ui.screens.AetherStudioScreen
+import com.keepconnect.pro.ui.screens.BackupRestoreScreen
 import com.keepconnect.pro.ui.screens.CoresScreen
 import com.keepconnect.pro.ui.screens.DashboardScreen
 import com.keepconnect.pro.ui.screens.DnsTunnelStudioScreen
@@ -117,6 +120,7 @@ import com.keepconnect.pro.ui.screens.ScannerStudioScreen
 import com.keepconnect.pro.ui.screens.ServersScreen
 import com.keepconnect.pro.ui.screens.SettingsDesktopScreen
 import com.keepconnect.pro.ui.screens.SniSpoofingScreen
+import com.keepconnect.pro.ui.screens.SpeedTestScreen
 import com.keepconnect.pro.ui.theme.KeepConnectDesktopTheme
 import com.keepconnect.pro.ui.theme.KeepDesktopBackdrop
 import com.keepconnect.pro.ui.theme.LocalKeepPalette
@@ -134,6 +138,14 @@ import kotlin.math.sin
 fun main(args: Array<String>) {
     AppPaths.ensureBundledAssetsExtracted()
     AppPaths.cleanOldTempAndLogFiles(AppRepository.settings.value.autoCleanOldLogsDays)
+    // Scrub any orphaned OpenVPN credential temp file left by a prior crash/power loss
+    runCatching {
+        val orphanAuth = java.io.File(AppPaths.configsDir, "ovpn_auth.tmp")
+        if (orphanAuth.isFile) {
+            orphanAuth.writeBytes(ByteArray(orphanAuth.length().coerceIn(64L, 65536L).toInt()))
+            orphanAuth.delete()
+        }
+    }
     WindowsSystemIntegration.recoverOrphanedKillSwitchOnStartup()
     WindowsSystemIntegration.recoverOrphanedSystemProxyOnStartup()
     AppLogger.success("App", "KeepConnect Pro Windows v1.2.0 initialized (Data: ${AppPaths.appDataDir.absolutePath})")
@@ -371,10 +383,12 @@ fun main(args: Array<String>) {
                                     DesktopTab.OPENVPN -> OpenVpnStudioScreen()
                                     DesktopTab.SNI_SPOOFING -> SniSpoofingScreen()
                                     DesktopTab.GAME_BOOSTER -> GameBoosterScreen()
+                                    DesktopTab.SPEED_TEST -> SpeedTestScreen()
                                     DesktopTab.SCANNERS -> ScannerStudioScreen()
+                                    DesktopTab.SETTINGS -> SettingsDesktopScreen()
+                                    DesktopTab.BACKUP_RESTORE -> BackupRestoreScreen()
                                     DesktopTab.CORES -> CoresScreen()
                                     DesktopTab.LOGS -> LogsScreen()
-                                    DesktopTab.SETTINGS -> SettingsDesktopScreen()
                                     DesktopTab.ABOUT -> AboutScreen()
                                 }
                                 DesktopToastHost(
@@ -637,11 +651,42 @@ private fun DesktopNavigationSidebar(
                 onClick = { onSelectTab(DesktopTab.GAME_BOOSTER) }
             )
             SidebarNavItem(
-                title = tr("اسکنرها و تست سرعت", "Scanner Studio"),
+                title = tr("تست سرعت", "Speed Test"),
+                icon = Icons.Rounded.Speed,
+                accent = p.accentCyan,
+                selected = activeTab == DesktopTab.SPEED_TEST,
+                onClick = { onSelectTab(DesktopTab.SPEED_TEST) }
+            )
+            SidebarNavItem(
+                title = tr("استودیو اسکنر", "Scanner Studio"),
                 icon = Icons.Rounded.Radar,
                 accent = p.accentAmethyst,
                 selected = activeTab == DesktopTab.SCANNERS,
                 onClick = { onSelectTab(DesktopTab.SCANNERS) }
+            )
+
+            // Exact requested bottom navigation order: Settings -> Backup & Restore -> Check for Update -> DogLog -> About
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .height(1.dp)
+                    .background(p.cardBorder.copy(alpha = 0.45f))
+            )
+
+            SidebarNavItem(
+                title = tr("تنظیمات", "Settings"),
+                icon = Icons.Rounded.Settings,
+                accent = p.accentGold,
+                selected = activeTab == DesktopTab.SETTINGS,
+                onClick = { onSelectTab(DesktopTab.SETTINGS) }
+            )
+            SidebarNavItem(
+                title = tr("پشتیبان و بازیابی", "Backup & Restore"),
+                icon = Icons.Rounded.Backup,
+                accent = p.emerald,
+                selected = activeTab == DesktopTab.BACKUP_RESTORE,
+                onClick = { onSelectTab(DesktopTab.BACKUP_RESTORE) }
             )
             SidebarNavItem(
                 title = "Check for Update",
@@ -651,18 +696,11 @@ private fun DesktopNavigationSidebar(
                 onClick = { onSelectTab(DesktopTab.CORES) }
             )
             SidebarNavItem(
-                title = tr("لاگ‌ها", "Logs"),
-                icon = Icons.AutoMirrored.Rounded.Article,
-                accent = p.accentAmethyst,
+                title = "DogLog",
+                customIcon = { DogLogBrandIcon(size = 21.dp) },
+                accent = p.accentGold,
                 selected = activeTab == DesktopTab.LOGS,
                 onClick = { onSelectTab(DesktopTab.LOGS) }
-            )
-            SidebarNavItem(
-                title = tr("تنظیمات", "Settings"),
-                icon = Icons.Rounded.Settings,
-                accent = p.accentGold,
-                selected = activeTab == DesktopTab.SETTINGS,
-                onClick = { onSelectTab(DesktopTab.SETTINGS) }
             )
             SidebarNavItem(
                 title = tr("درباره برنامه", "About"),

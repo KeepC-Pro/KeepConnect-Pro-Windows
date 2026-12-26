@@ -1073,6 +1073,128 @@ class KeepConnectVerificationTest {
         assertTrue(fastMs in 1..600, "Fast 1-RTT TCP ping must return clean real latency (got ${fastMs}ms)")
     }
 
+    @Test
+    fun testProConfigEditorFullRoundTripAllFields() {
+        // 1. VLESS with every single field: name, address, port, uuid, encryption, flow, host, path, finalmask, sni, fp, alpn, ech, allowInsecure
+        val origVless = com.keepconnect.pro.parser.ParsedConfig(
+            protocol = "vless",
+            name = "My Edited VLESS",
+            server = "edge.example.org",
+            port = 8443,
+            uuid = "11111111-2222-3333-4444-555555555555",
+            encryption = "none",
+            flow = "xtls-rprx-vision",
+            networkType = "ws",
+            host = "cdn.example.org",
+            path = "/vless?ed=2560",
+            security = "tls",
+            sni = "sni.example.org",
+            fingerPrint = "firefox",
+            alpn = "http/1.1",
+            ech = "cloudflare-ech.com",
+            allowInsecure = true,
+            finalMaskJson = """{"tcp":[{"type":"header-http"}]}"""
+        )
+        val vlessUri = origVless.toUriString()
+        val parsedVless = ConfigParser.parse(vlessUri)
+        assertNotNull(parsedVless)
+        assertEquals("My Edited VLESS", parsedVless.name)
+        assertEquals("edge.example.org", parsedVless.server)
+        assertEquals(8443, parsedVless.port)
+        assertEquals("xtls-rprx-vision", parsedVless.flow)
+        assertEquals("cdn.example.org", parsedVless.host)
+        assertEquals("/vless?ed=2560", parsedVless.path)
+        assertEquals("sni.example.org", parsedVless.sni)
+        assertEquals("firefox", parsedVless.fingerPrint)
+        assertEquals("cloudflare-ech.com", parsedVless.ech)
+        assertTrue(parsedVless.allowInsecure)
+        assertEquals("""{"tcp":[{"type":"header-http"}]}""", parsedVless.finalMaskJson)
+
+        // Verify Xray JSON includes echConfigList, finalmask, allowInsecure, fingerprint, flow
+        val xJson = XrayConfigGenerator.generate(vlessUri, AppSettingsState())
+        assertTrue(xJson.contains("\"echConfigList\": \"cloudflare-ech.com\""))
+        assertTrue(xJson.contains("\"finalmask\""))
+        assertTrue(xJson.contains("\"allowInsecure\": true"))
+        assertTrue(xJson.contains("\"fingerprint\": \"firefox\""))
+        assertTrue(xJson.contains("\"flow\": \"xtls-rprx-vision\""))
+
+        // 2. VMess round-trip with ECH + FinalMask + AllowInsecure
+        val origVmess = origVless.copy(protocol = "vmess", name = "Edited VMess", encryption = "aes-128-gcm", flow = "")
+        val parsedVmess = ConfigParser.parse(origVmess.toUriString())
+        assertNotNull(parsedVmess)
+        assertEquals("Edited VMess", parsedVmess.name)
+        assertEquals("aes-128-gcm", parsedVmess.encryption)
+        assertEquals("cloudflare-ech.com", parsedVmess.ech)
+        assertTrue(parsedVmess.allowInsecure)
+        assertEquals("""{"tcp":[{"type":"header-http"}]}""", parsedVmess.finalMaskJson)
+    }
+
+    @Test
+    fun testBackupRestoreFlagsSpeedTestAndSidebarOrder() = runBlocking {
+        // 1. Verify exact DesktopTab enum ordering for bottom 5 items + standalone SPEED_TEST
+        val tabs = com.keepconnect.pro.model.DesktopTab.entries
+        assertTrue(com.keepconnect.pro.model.DesktopTab.SPEED_TEST in tabs)
+        val tail = tabs.takeLast(5)
+        assertEquals(
+            listOf(
+                com.keepconnect.pro.model.DesktopTab.SETTINGS,
+                com.keepconnect.pro.model.DesktopTab.BACKUP_RESTORE,
+                com.keepconnect.pro.model.DesktopTab.CORES,
+                com.keepconnect.pro.model.DesktopTab.LOGS,
+                com.keepconnect.pro.model.DesktopTab.ABOUT
+            ),
+            tail,
+            "Bottom sidebar tabs must be Settings -> Backup & Restore -> Check for Update -> DogLog -> About"
+        )
+
+        // 2. Verify Backup & Restore plain JSON + AES-256-GCM encrypted round-trip (without mutating live user data permanently)
+        val tmpPlain = java.io.File(com.keepconnect.pro.platform.AppPaths.backupsDir, "test_plain_verify.kpcbackup")
+        val tmpEnc = java.io.File(com.keepconnect.pro.platform.AppPaths.backupsDir, "test_enc_verify.kpcbackup")
+        try {
+            val plainExport = com.keepconnect.pro.storage.BackupRestoreManager.exportToFile(tmpPlain, password = "")
+            assertTrue(plainExport.ok, "Plain backup export must succeed: ${plainExport.message}")
+            val plainPreview = com.keepconnect.pro.storage.BackupRestoreManager.inspectBackupFile(tmpPlain)
+            assertTrue(plainPreview.ok && !plainPreview.isEncrypted && plainPreview.hasSettings)
+
+            val encExport = com.keepconnect.pro.storage.BackupRestoreManager.exportToFile(tmpEnc, password = "MyStrongSecret!2026")
+            assertTrue(encExport.ok, "Encrypted backup export must succeed: ${encExport.message}")
+            val noPassPreview = com.keepconnect.pro.storage.BackupRestoreManager.inspectBackupFile(tmpEnc, password = "")
+            assertTrue(!noPassPreview.ok && noPassPreview.needsPassword, "Encrypted backup must require password")
+            val wrongPassPreview = com.keepconnect.pro.storage.BackupRestoreManager.inspectBackupFile(tmpEnc, password = "wrong")
+            assertTrue(!wrongPassPreview.ok && wrongPassPreview.needsPassword, "Wrong password must be rejected")
+            val okEncPreview = com.keepconnect.pro.storage.BackupRestoreManager.inspectBackupFile(tmpEnc, password = "MyStrongSecret!2026")
+            assertTrue(okEncPreview.ok && okEncPreview.isEncrypted && okEncPreview.hasSettings, "Valid password must decrypt AES-256-GCM backup")
+        } finally {
+            runCatching { tmpPlain.delete() }
+            runCatching { tmpEnc.delete() }
+        }
+
+        // 3. Verify real online country flag PNG download + caching (both simple 3-stripe DE & detailed US/IR)
+        val deBytes = com.keepconnect.pro.ui.components.OnlineFlagCache.loadOrFetchFlagBytes("DE")
+        assertNotNull(deBytes, "Online country flag PNG for DE must download from flagcdn.com / fallback")
+        assertTrue(deBytes.size > 60, "DE flag PNG bytes must be valid image data (got ${deBytes.size}B)")
+        assertEquals(0x89.toByte(), deBytes[0], "Downloaded flag must start with PNG magic byte")
+        val deImg = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(deBytes))
+        assertNotNull(deImg)
+        assertTrue(deImg.width >= 40 && deImg.height >= 20, "DE flag image dimensions must be crisp (${deImg.width}x${deImg.height})")
+        val irBytes = com.keepconnect.pro.ui.components.OnlineFlagCache.loadOrFetchFlagBytes("IR")
+        assertNotNull(irBytes, "Online country flag PNG for IR must download cleanly")
+        println("ONLINE FLAGS VERIFIED => DE.png=${deBytes.size}B (${deImg.width}x${deImg.height}), IR.png=${irBytes.size}B")
+
+        // 4. Verify new exclusive Canva 3D app_icon.png & app_icon.ico resources exist and are valid
+        val iconStream = this::class.java.getResourceAsStream("/app_icon.png")
+        assertNotNull(iconStream, "Bundled /app_icon.png must exist")
+        val iconImg = javax.imageio.ImageIO.read(iconStream)
+        assertNotNull(iconImg)
+        assertEquals(512, iconImg.width)
+        assertEquals(512, iconImg.height)
+        val icoStream = this::class.java.getResourceAsStream("/app_icon.ico")
+        assertNotNull(icoStream, "Bundled /app_icon.ico must exist")
+        val icoBytes = icoStream.readBytes()
+        assertTrue(icoBytes.size > 10_000 && icoBytes[0] == 0.toByte() && icoBytes[2] == 1.toByte(), "Valid multi-size Windows ICO header")
+        println("CANVA 3D APP ICON VERIFIED => PNG=${iconImg.width}x${iconImg.height}, ICO=${icoBytes.size}B")
+    }
+
     private fun buildSyntheticTlsClientHello(sni: String): ByteArray {
         val sniBytes = sni.toByteArray(Charsets.US_ASCII)
         val extData = ByteArrayOutputStream().apply {

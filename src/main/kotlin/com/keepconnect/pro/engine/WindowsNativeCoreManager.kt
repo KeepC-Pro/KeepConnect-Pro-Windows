@@ -1171,12 +1171,19 @@ object WindowsNativeCoreManager {
     }
 
     private fun extractZipSafely(zipFile: File, targetDir: File, flattenExeName: String?, preserveSubdirs: Boolean = false) {
-        val canonicalTarget = targetDir.canonicalPath
+        val canonicalTargetPrefix = targetDir.canonicalPath.trimEnd(File.separatorChar) + File.separator
+        var totalExtractedBytes = 0L
+        val maxExtractBytes = 512L * 1024L * 1024L
         ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
+            val buf = ByteArray(16 * 1024)
             while (true) {
                 val entry = zis.nextEntry ?: break
                 if (!entry.isDirectory) {
                     val normRel = entry.name.replace('\\', '/').trimStart('/')
+                    if (normRel.split('/').any { it == ".." }) {
+                        zis.closeEntry()
+                        continue
+                    }
                     val baseName = File(normRel).name
                     val outFile = when {
                         flattenExeName != null && baseName.equals(flattenExeName, ignoreCase = true) ->
@@ -1184,9 +1191,19 @@ object WindowsNativeCoreManager {
                         preserveSubdirs -> File(targetDir, normRel)
                         else -> File(targetDir, baseName)
                     }
-                    if (outFile.canonicalPath.startsWith(canonicalTarget)) {
+                    if (outFile.canonicalPath.startsWith(canonicalTargetPrefix)) {
                         outFile.parentFile?.mkdirs()
-                        FileOutputStream(outFile).use { fos -> zis.copyTo(fos) }
+                        FileOutputStream(outFile).use { fos ->
+                            while (true) {
+                                val n = zis.read(buf)
+                                if (n <= 0) break
+                                totalExtractedBytes += n
+                                if (totalExtractedBytes > maxExtractBytes) {
+                                    throw SecurityException("Core ZIP exceeded maximum safe size (512 MB)")
+                                }
+                                fos.write(buf, 0, n)
+                            }
+                        }
                     }
                 }
                 zis.closeEntry()

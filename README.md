@@ -20,7 +20,7 @@
 
 ## Overview
 
-**KeepConnect Pro for Windows** is the native desktop counterpart to [KeepConnect Pro](https://github.com/KeepC-Pro/KeepConnect-Pro), built with **Kotlin 2.3** and **Compose Multiplatform Desktop (Skia DirectX)**. It combines 12+ native tunneling & anti-censorship engines, a 42-source live FreeConfig Smart Finder, full OpenVPN Tunneling & Gaming modes, Windows WFP Kill Switch, GeoIP/GeoSite/Sing-box `.srs` routing databases, and a 6-in-1 Network Scanner Studio into a single GPU-accelerated desktop app with **English (LTR)** and **Persian / فارسی (RTL)** support.
+**KeepConnect Pro for Windows** is the native desktop counterpart to [KeepConnect Pro](https://github.com/KeepC-Pro/KeepConnect-Pro), built with **Kotlin 2.3** and **Compose Multiplatform Desktop (Skia DirectX)**. It combines 12+ native tunneling & anti-censorship engines, a 42-source live FreeConfig Smart Finder, full OpenVPN Tunneling & Gaming modes, Windows WFP Kill Switch, GeoIP/GeoSite/Sing-box `.srs` routing databases, Standalone Speed Test Pro, AES-256 Backup & Restore, Pro Multi-Protocol Config Editor, real online country flags, and DogLog into a single GPU-accelerated desktop app with **English (LTR)** and **Persian / پارسی (RTL)** support.
 
 ---
 
@@ -57,8 +57,8 @@ All languages used across this package and its integrated native core ecosystem 
   - **SNI Spoofing + WinDivert64:** Fake ClientHello & uTLS DPI bypass.
 - **42-Source Deep FreeConfig Smart Finder:** Fast / Standard / Deep scan modes with live streaming verification across Reality, VLESS, Hysteria2, TUIC, Trojan, VMess, Shadowsocks & AmneziaWG.
 - **GeoIP & GeoSite Database Manager:** Default **Iran + Global (`chocolate4u/Iran-v2ray-rules`)**, **V2Fly Official**, and **Loyalsoldier** sources with automatic sync across Xray, V2Fly, and Sing-box `.srs` rule-sets.
-- **Windows Security & Networking:** Real **WFP Firewall + Proxy Blackhole Kill Switch**, Crash-Safe Proxy Recovery, DoH Shield, Split-Process Gaming Ping Booster, and Wi-Fi / LAN Dual Proxy Sharing with QR code.
-- **Native Windows Desktop Polish:** 3D Crystal `K` Icon, DWM Themed Titlebar (shifts to Amber on Minimize), Close Confirmation Dialog (Minimize to Tray / Exit & Disconnect), 3 Themes (**Aurora 3D Flower of Life**, **Midnight Dark**, **Clean Light**), and smooth native scrollbars.
+- **Security, Backup & Diagnostics:** Real **WFP Firewall + Proxy Blackhole Kill Switch** (IPv4+IPv6), Crash-Safe Proxy Recovery, Zip-Slip & LAN-ACL Hardening, **Backup & Restore** (plain or AES-256-GCM encrypted `.kpcbackup` + Local Quick Snapshots), **Standalone Speed Test Pro**, **Pro Multi-Protocol Config Editor** (UUID/Encryption/Flow/Transport/FinalMask/TLS/ECH/Reality), and selectable/copyable **DogLog**.
+- **Native Windows Desktop Polish:** Exclusive 3D Sculptural Crystal-Torus Brand Logo (designed with Canva), Real Online Country Flags, DWM Themed Titlebar (shifts to Amber on Minimize), Close Confirmation Dialog (Minimize to Tray / Exit & Disconnect), 3 Themes (**Aurora 3D Flower of Life**, **Midnight Dark**, **Clean Light**), and smooth native scrollbars.
 
 ---
 
@@ -68,9 +68,10 @@ Every release archive is accompanied by a detached **OpenPGP (`.sig`)** signatur
 
 | Package | Architecture | Format | Signature | Notes |
 | :--- | :--- | :--- | :--- | :--- |
+| `KeepConnectPro-1.2.0-windows-x64.exe` | Windows 64-bit (`x64`) | Executable `.exe` | `KeepConnectPro-1.2.0-windows-x64.exe.sig` | Direct Windows 64-bit EXE Installer (Start Menu + Desktop Shortcut) |
+| `KeepConnectPro-1.2.0-windows-x64-setup.exe` | Windows 64-bit (`x64`) | Setup `.exe` | `KeepConnectPro-1.2.0-windows-x64-setup.exe.sig` | Windows Setup Wizard (Start Menu + Desktop Shortcut) |
 | `KeepConnectPro-1.2.0-windows-desktop.zip` | Windows Desktop (`x64`) | Portable `.zip` | `KeepConnectPro-1.2.0-windows-desktop.zip.sig` | Full self-contained bundle (JRE + Skiko + `icudtl.dat`) |
 | `KeepConnectPro-1.2.0-windows-x64.zip` | Windows 64-bit (`x64`) | Portable `.zip` | `KeepConnectPro-1.2.0-windows-x64.zip.sig` | Portable x64 package — extract & run `KeepConnectPro.exe` |
-| `KeepConnectPro-1.2.0-windows-x64-setup.exe` | Windows 64-bit (`x64`) | Installer `.exe` | `KeepConnectPro-1.2.0-windows-x64-setup.exe.sig` | Windows Setup Wizard (Start Menu + Desktop Shortcut) |
 | `KeepConnectPro-1.2.0-windows-arm64.zip` | Windows ARM64 (`aarch64`) | Portable `.zip` | `KeepConnectPro-1.2.0-windows-arm64.zip.sig` | Native ARM64 OpenJDK 21 JRE + `skiko-windows-arm64.dll` + `icudtl.dat` |
 | `KeepConnectPro-1.2.0-windows-x86.zip` | Windows `x86` (32-bit Compat) | Portable `.zip` | `KeepConnectPro-1.2.0-windows-x86.zip.sig` | Compatibility edition (auto-launches WOW64/x64 GPU UI or 32-bit core launcher) |
 | `public-key.asc` | All Platforms | OpenPGP Key | — | Official RSA-4096 public signing key |
@@ -87,11 +88,12 @@ Every release archive is accompanied by a detached **OpenPGP (`.sig`)** signatur
 gpg --import public-key.asc
 
 # 2. Verify any release package signature
+gpg --verify KeepConnectPro-1.2.0-windows-x64.exe.sig KeepConnectPro-1.2.0-windows-x64.exe
+gpg --verify KeepConnectPro-1.2.0-windows-x64-setup.exe.sig KeepConnectPro-1.2.0-windows-x64-setup.exe
 gpg --verify KeepConnectPro-1.2.0-windows-desktop.zip.sig KeepConnectPro-1.2.0-windows-desktop.zip
 gpg --verify KeepConnectPro-1.2.0-windows-x64.zip.sig KeepConnectPro-1.2.0-windows-x64.zip
 gpg --verify KeepConnectPro-1.2.0-windows-x86.zip.sig KeepConnectPro-1.2.0-windows-x86.zip
 gpg --verify KeepConnectPro-1.2.0-windows-arm64.zip.sig KeepConnectPro-1.2.0-windows-arm64.zip
-gpg --verify KeepConnectPro-1.2.0-windows-x64-setup.exe.sig KeepConnectPro-1.2.0-windows-x64-setup.exe
 gpg --verify SHA256SUMS.txt.sig SHA256SUMS.txt
 ```
 

@@ -68,6 +68,7 @@ import com.keepconnect.pro.model.ServerNode
 import com.keepconnect.pro.parser.ParsedConfig
 import com.keepconnect.pro.scanner.CleanIpScanner
 import com.keepconnect.pro.storage.AppRepository
+import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
 import com.keepconnect.pro.ui.components.FirefoxBrandIcon
 import com.keepconnect.pro.ui.components.Sculpted3DCard
@@ -276,7 +277,12 @@ fun FirefoxVpnHubDialog(onDismiss: () -> Unit) {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Text(fx.flag, fontSize = 18.sp)
+                                        CountryFlagIcon(
+                                            countryCode = if (fx.isRecommended || fx.countryCode.equals("REC", true)) "" else fx.countryCode,
+                                            width = 25.dp,
+                                            height = 18.dp,
+                                            cornerRadius = 4.dp
+                                        )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(fx.displayTitle, color = p.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                             Text("${fx.host}:${fx.port}", color = p.textMuted, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
