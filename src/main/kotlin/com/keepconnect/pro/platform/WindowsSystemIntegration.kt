@@ -143,6 +143,37 @@ object WindowsSystemIntegration {
         }
     }
 
+    private const val PREF_PENDING_ADMIN_ACTION = "kpc_pending_admin_action"
+
+    fun consumePendingAdminAction(): String {
+        val action = DesktopPrefs.getString(PREF_PENDING_ADMIN_ACTION, "").trim()
+        if (action.isNotEmpty()) {
+            DesktopPrefs.putString(PREF_PENDING_ADMIN_ACTION, "")
+        }
+        return action
+    }
+
+    /**
+     * Seamlessly restarts this app in Administrator mode for a privileged action (e.g. Full TUN, OpenVPN, WinDivert)
+     * and IMMEDIATELY exits the current non-admin window so ZERO duplicate windows remain open.
+     * The new elevated window reads `pendingAction` on startup and executes it automatically.
+     */
+    fun relaunchElevatedAndExit(pendingAction: String, onBeforeExit: () -> Unit = {}): Boolean {
+        if (!isWindowsOs) return false
+        if (isRunningAsAdmin()) return true
+        if (pendingAction.isNotBlank()) {
+            DesktopPrefs.putString(PREF_PENDING_ADMIN_ACTION, pendingAction.trim())
+        }
+        val launched = relaunchAsAdmin()
+        if (launched) {
+            runCatching { onBeforeExit() }
+            kotlin.system.exitProcess(0)
+        } else if (pendingAction.isNotBlank()) {
+            DesktopPrefs.putString(PREF_PENDING_ADMIN_ACTION, "")
+        }
+        return launched
+    }
+
     fun relaunchAsAdmin(): Boolean {
         if (!isWindowsOs) return false
         return try {
@@ -163,7 +194,7 @@ object WindowsSystemIntegration {
             val code = instance.toLong()
             code > 32L
         } catch (e: Throwable) {
-            AppLogger.warn("UAC", "Failed to request Administrator elevation: ${e.message}")
+            AppLogger.warn("Admin", "Failed to restart with Administrator privileges: ${e.message}")
             false
         }
     }
@@ -538,7 +569,7 @@ object WindowsSystemIntegration {
             isKillSwitchActive = true
             runCatching { AppPaths.killSwitchGuardFile.writeText("proxy-only", Charsets.UTF_8) }
             AppLogger.info("KillSwitch", "Proxy-Level Kill Switch armed (run as Admin for kernel WFP Firewall Kill Switch)")
-            return true to "Kill Switch armed (Proxy Guard — Elevate Admin for WFP Firewall)"
+            return true to "Kill Switch armed (Proxy Guard)"
         }
         return try {
             // Write guard flag first so crash/power-loss always recovers cleanly on next launch

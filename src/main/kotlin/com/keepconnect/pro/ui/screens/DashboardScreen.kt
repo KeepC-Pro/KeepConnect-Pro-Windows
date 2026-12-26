@@ -32,6 +32,8 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Speed
@@ -92,6 +94,7 @@ fun DashboardScreen() {
     val clipboard = LocalClipboardManager.current
 
     val live by TunnelOrchestrator.liveState.collectAsState()
+    val directIsp by TunnelOrchestrator.directIsp.collectAsState()
     val settings by AppRepository.settings.collectAsState()
     val servers by AppRepository.servers.collectAsState()
     val selectedId by AppRepository.selectedServerId.collectAsState()
@@ -354,7 +357,22 @@ fun DashboardScreen() {
                         label = tr("VPN سراسری (TUN)", "Full TUN VPN"),
                         selected = settings.connectionMode == ConnectionMode.TUN_VPN,
                         accent = p.accentGold,
-                        onClick = { AppRepository.updateSettings { it.copy(connectionMode = ConnectionMode.TUN_VPN) } }
+                        onClick = {
+                            if (isAdmin) {
+                                AppRepository.updateSettings { it.copy(connectionMode = ConnectionMode.TUN_VPN) }
+                            } else {
+                                // Seamlessly close current window and reopen directly in Full TUN mode (no duplicate window!)
+                                val ok = WindowsSystemIntegration.relaunchElevatedAndExit("mode_tun") {
+                                    TunnelOrchestrator.shutdownSynchronouslyOnExit()
+                                }
+                                if (!ok) {
+                                    DesktopToastManager.show(
+                                        "Administrator permission is needed for Full TUN mode",
+                                        error = true
+                                    )
+                                }
+                            }
+                        }
                     )
                     SculptedChip(
                         label = tr("فقط پورت محلی", "Proxy Port Only"),
@@ -362,42 +380,6 @@ fun DashboardScreen() {
                         accent = p.accentAmethyst,
                         onClick = { AppRepository.updateSettings { it.copy(connectionMode = ConnectionMode.PROXY_ONLY) } }
                     )
-                }
-
-                if (settings.connectionMode == ConnectionMode.TUN_VPN && !isAdmin) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(p.accentGold.copy(alpha = 0.14f))
-                            .border(0.9.dp, p.accentGold.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = tr(
-                                "حالت TUN سراسری نیازمند اجرای برنامه با دسترسی Administrator است.",
-                                "Full Windows TUN VPN requires Administrator privileges (UAC)."
-                            ),
-                            color = p.accentGold,
-                            fontSize = 11.5.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        SculptedButton(
-                            text = tr("اجرا با Admin", "Elevate UAC"),
-                            icon = Icons.Rounded.Bolt,
-                            colorStart = p.accentGold,
-                            colorEnd = Color(0xFFD97706),
-                            height = 32.dp,
-                            onClick = {
-                                val ok = WindowsSystemIntegration.relaunchAsAdmin()
-                                if (!ok) DesktopToastManager.show("Run app as Administrator from right-click menu", error = true)
-                            }
-                        )
-                    }
                 }
             }
 
@@ -485,106 +467,213 @@ fun DashboardScreen() {
                 }
             }
 
-            // 3. Live Local IP & Exit IP Card
+            // 3. Dedicated Network & ISP Identity Card (Direct ISP, IP ISP, Exit IP & Exit ISP + Local LAN IP)
             Sculpted3DCard(accent = p.accentAmethyst) {
+                val primaryLocalIp = localLanIps.firstOrNull() ?: "127.0.0.1"
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Live Local Network IPv4 Row
-                    val primaryLocalIp = localLanIps.firstOrNull() ?: "127.0.0.1"
-                    val extraLocalIps = localLanIps.drop(1)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(p.wellBg)
-                            .border(0.8.dp, p.emerald.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                            .clickable {
-                                clipboard.setText(AnnotatedString(primaryLocalIp))
-                                DesktopToastManager.show("Copied Local IP: $primaryLocalIp")
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SectionIconBadge(icon = Icons.Rounded.Lan, accent = p.emerald, size = 32.dp, iconSize = 18.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(p.emerald)
-                                )
-                                Text(
-                                    text = tr("آی‌پی محلی زنده (Local IP):", "Live Local IP:"),
-                                    color = p.textMuted,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = primaryLocalIp,
-                                    color = p.emerald,
-                                    fontSize = 13.5.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Black
-                                )
-                            }
-                            Text(
-                                text = buildString {
-                                    append("SOCKS5 127.0.0.1:${settings.localSocksPort}  |  HTTP 127.0.0.1:${settings.localHttpPort}")
-                                    if (extraLocalIps.isNotEmpty()) append("  |  Other: ${extraLocalIps.joinToString(", ")}")
-                                },
-                                color = p.textMuted,
-                                fontSize = 10.8.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(primaryLocalIp))
-                                DesktopToastManager.show("Copied Local IP: $primaryLocalIp")
-                            },
-                            modifier = Modifier.size(30.dp)
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Local IP", tint = p.emerald, modifier = Modifier.size(16.dp))
-                        }
-                    }
-
-                    // Tunnel Exit IP & Geo Location Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SectionIconBadge(icon = Icons.Rounded.Public, accent = p.accentAmethyst, size = 34.dp, iconSize = 19.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (live.exitIp.isNotBlank()) {
-                                    "${GeoAndQrUtils.countryCodeToFlag(live.exitCountryCode)} ${live.exitIp}  •  ${live.exitLocation}"
-                                } else {
-                                    tr("آی‌پی خروجی پس از اتصال نمایش داده می‌شود", "Exit IP & Location appear once connected")
-                                },
-                                color = p.textPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (live.exitIsp.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionIconBadge(icon = Icons.Rounded.Public, accent = p.accentAmethyst, size = 30.dp, iconSize = 17.dp)
+                            Column {
                                 Text(
-                                    text = live.exitIsp,
+                                    text = tr("اطلاعات دقیق ISP، آی‌پی مستقیم و خروجی", "ISP, Direct IP ISP & Exit IP Identity"),
+                                    color = p.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                                Text(
+                                    text = "Local LAN: $primaryLocalIp  •  SOCKS5 :${settings.localSocksPort}  •  HTTP :${settings.localHttpPort}",
                                     color = p.textMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontFamily = FontFamily.Monospace
                                 )
                             }
                         }
-                        IconButton(onClick = {
-                            val toCopy = live.exitIp.ifBlank { "http://127.0.0.1:${settings.localHttpPort}" }
-                            clipboard.setText(AnnotatedString(toCopy))
-                            DesktopToastManager.show("Copied $toCopy")
-                        }) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Exit IP", tint = p.accentCyan, modifier = Modifier.size(18.dp))
+                        IconButton(
+                            onClick = {
+                                TunnelOrchestrator.refreshDirectIspInfoAsync()
+                                if (live.status == ConnectionStatus.CONNECTED) {
+                                    scope.launch { TunnelOrchestrator.retestActiveConnectionLatency() }
+                                }
+                                DesktopToastManager.show("Refreshing ISP & IP info...")
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh ISP", tint = p.accentCyan, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    // 3-Tile Structured Identity Grid: (1) ISP  |  (2) IP ISP  |  (3) Exit IP & Exit ISP
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Tile 1: Direct ISP Name & Location
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(p.wellBg)
+                                .border(0.85.dp, p.accentCyan.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
+                                .clickable {
+                                    val txt = directIsp.directIsp.ifBlank { "Unknown" }
+                                    clipboard.setText(AnnotatedString(txt))
+                                    DesktopToastManager.show("Copied ISP: $txt")
+                                }
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.Router, contentDescription = null, tint = p.accentCyan, modifier = Modifier.size(14.dp))
+                                Text(tr("سرویس‌دهنده (ISP)", "ISP"), color = p.accentCyan, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Text(
+                                text = when {
+                                    directIsp.isLoading && directIsp.directIsp.isBlank() -> "..."
+                                    directIsp.directIsp.isNotBlank() -> directIsp.directIsp
+                                    else -> "--"
+                                },
+                                color = p.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (directIsp.directLocation.isNotBlank()) {
+                                    "${GeoAndQrUtils.countryCodeToFlag(directIsp.directCountryCode)} ${directIsp.directLocation}"
+                                } else tr("مستقیم (بدون VPN)", "Direct Line"),
+                                color = p.textMuted,
+                                fontSize = 10.2.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        // Tile 2: Direct IP ISP (Your Public IP)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(p.wellBg)
+                                .border(0.85.dp, p.accentGold.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
+                                .clickable {
+                                    val txt = directIsp.directIp.ifBlank { primaryLocalIp }
+                                    clipboard.setText(AnnotatedString(txt))
+                                    DesktopToastManager.show("Copied IP ISP: $txt")
+                                }
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Rounded.Lan, contentDescription = null, tint = p.accentGold, modifier = Modifier.size(14.dp))
+                                Text(tr("آی‌پی مستقیم (IP ISP)", "IP ISP"), color = p.accentGold, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            Text(
+                                text = when {
+                                    directIsp.isLoading && directIsp.directIp.isBlank() -> "..."
+                                    directIsp.directIp.isNotBlank() -> directIsp.directIp
+                                    else -> "--"
+                                },
+                                color = p.textPrimary,
+                                fontSize = 12.2.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "LAN: $primaryLocalIp",
+                                color = p.textMuted,
+                                fontSize = 10.2.sp,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Row 2: Dedicated Exit IP & Exit IP ISP Box (Highlighted in Emerald when VPN Connected!)
+                    val hasExit = live.exitIp.isNotBlank() && live.status == ConnectionStatus.CONNECTED
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (hasExit) p.emerald.copy(alpha = 0.09f) else p.wellBg)
+                            .border(
+                                0.9.dp,
+                                if (hasExit) p.emerald.copy(alpha = 0.55f) else p.cardBorder.copy(alpha = 0.5f),
+                                RoundedCornerShape(11.dp)
+                            )
+                            .clickable {
+                                if (hasExit) {
+                                    val copyTxt = "${live.exitIp} (${live.exitIsp})"
+                                    clipboard.setText(AnnotatedString(copyTxt))
+                                    DesktopToastManager.show("Copied Exit IP: $copyTxt")
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(if (hasExit) p.emerald else p.textMuted.copy(alpha = 0.45f))
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = tr("خروجی VPN (Exit IP & Exit IP ISP)", "VPN Exit IP & Exit IP ISP"),
+                                    color = if (hasExit) p.emerald else p.textMuted,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = if (hasExit) {
+                                        "${GeoAndQrUtils.countryCodeToFlag(live.exitCountryCode)} ${live.exitIp}  •  ${live.exitLocation}"
+                                    } else {
+                                        tr("پس از اتصال به VPN نمایش داده می‌شود", "Appears automatically once connected")
+                                    },
+                                    color = p.textPrimary,
+                                    fontSize = 12.5.sp,
+                                    fontFamily = if (hasExit) FontFamily.Monospace else FontFamily.Default,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (hasExit) {
+                                        "Exit ISP: ${live.exitIsp.ifBlank { "Verified Tunnel Exit" }}"
+                                    } else {
+                                        "Exit ISP: --"
+                                    },
+                                    color = p.textMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (hasExit) {
+                            IconButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(live.exitIp))
+                                    DesktopToastManager.show("Copied Exit IP: ${live.exitIp}")
+                                },
+                                modifier = Modifier.size(30.dp)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy Exit IP", tint = p.emerald, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }

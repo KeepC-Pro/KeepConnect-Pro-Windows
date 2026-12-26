@@ -1029,6 +1029,50 @@ class KeepConnectVerificationTest {
         }
     }
 
+    @Test
+    fun testFullTunHttpUpgradeConfigAndFastRealPingAndDirectIspLive() = runBlocking {
+        // 1. Verify Full TUN Sing-box 1.14 config for VLESS+HTTPUpgrade (the exact transport that previously failed with EOF!)
+        val vlessHu = "vless://67b8e0e3-5ff7-43fa-873d-5f9da70151eb@example.cdn.com:443?encryption=none&security=tls&sni=example.cdn.com&fp=chrome&type=httpupgrade&host=example.cdn.com&path=%2Fws%3Fed%3D2560#HU-TUN"
+        val tunSettings = AppSettingsState(
+            connectionMode = ConnectionMode.TUN_VPN,
+            remoteDns = "https://1.1.1.1/dns-query",
+            enableLocalDns = false,
+            enableSniffing = false
+        )
+        val tunJson = SingBoxConfigGenerator.generate(vlessHu, tunSettings, enableTun = true)
+        assertTrue(tunJson.contains("\"http/1.1\""), "HTTPUpgrade/WS must enforce ALPN http/1.1 to prevent Cloudflare h2 EOF")
+        assertTrue(tunJson.contains("\"8.8.8.8\""), "Remote TUN DNS must avoid 1.1.1.1 Cloudflare Worker self-loop")
+        assertTrue(tunJson.contains("\"hijack-dns\""), "Full TUN must ALWAYS hijack DNS")
+        assertTrue(tunJson.contains("\"strict_route\": false"), "Windows TUN must disable strict_route blackhole")
+        assertTrue(tunJson.contains("\"route_exclude_address\""), "Windows TUN must exclude LAN/loopback routes")
+
+        val sbExe = WindowsNativeCoreManager.getSingBoxExe()
+        if (sbExe.isFile) {
+            val tmp = java.io.File(java.io.File(System.getProperty("java.io.tmpdir")), "kpc_full_tun_hu_check.json")
+            tmp.writeText(tunJson, Charsets.UTF_8)
+            val proc = ProcessBuilder(sbExe.absolutePath, "check", "-c", tmp.absolutePath)
+                .directory(sbExe.parentFile).redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader().readText()
+            proc.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+            println("REAL SING-BOX check [FULL TUN HTTPUpgrade + Fixed DNS] => exit=${proc.exitValue()} | ${out.trim()}")
+            assertEquals(0, proc.exitValue(), "Real Sing-box 1.14 must pass Full TUN HTTPUpgrade check:\n$out")
+        }
+
+        // 2. Verify ultra-fast pure 1-RTT TCP Ping (not inflated by TLS handshake)
+        val cfNode = ServerNode(
+            name = "Cloudflare Edge",
+            address = "1.1.1.1",
+            port = 443,
+            protocol = "VLESS",
+            rawConfig = "vless://11111111-2222-3333-4444-555555555555@1.1.1.1:443?security=tls&sni=www.cloudflare.com#CF"
+        )
+        val t0 = System.nanoTime()
+        val fastMs = PingAndSpeedTester.pingSingleServer(cfNode, 2000)
+        val wallMs = (System.nanoTime() - t0) / 1_000_000L
+        println("FAST REAL 1-RTT PING => cfMs=${fastMs}ms (wall=${wallMs}ms)")
+        assertTrue(fastMs in 1..600, "Fast 1-RTT TCP ping must return clean real latency (got ${fastMs}ms)")
+    }
+
     private fun buildSyntheticTlsClientHello(sni: String): ByteArray {
         val sniBytes = sni.toByteArray(Charsets.US_ASCII)
         val extData = ByteArrayOutputStream().apply {

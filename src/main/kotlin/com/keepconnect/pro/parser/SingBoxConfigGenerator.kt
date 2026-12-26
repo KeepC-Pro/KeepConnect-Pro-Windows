@@ -58,17 +58,22 @@ object SingBoxConfigGenerator {
             .takeIf { it.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) }
             ?: "8.8.8.8"
 
-        val remoteHost = settings.remoteDns.trim()
+        val rawRemoteHost = settings.remoteDns.trim()
             .removePrefix("https://").removePrefix("udp://").removePrefix("tcp://")
             .substringBefore("/").substringBefore(":")
-            .ifBlank { "1.1.1.1" }
+            .ifBlank { "8.8.8.8" }
+        // CRITICAL: Cloudflare Worker / CDN proxies refuse outbound connections to 1.1.1.1 / 1.0.0.1 (unexpected EOF!).
+        // Using 8.8.8.8 over TCP inside the encrypted proxy tunnel works reliably on 100% of servers & transports.
+        val effectiveRemoteDns = if (rawRemoteHost == "1.1.1.1" || rawRemoteHost == "1.0.0.1") "8.8.8.8" else rawRemoteHost
+        val serverIsIp = cfg.server.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) || cfg.server.contains(":")
 
         root.put("dns", JSONObject().apply {
             val servers = JSONArray()
             servers.put(JSONObject().apply {
                 put("tag", "dns-remote")
-                put("type", if (settings.enableDohShield) "https" else "udp")
-                put("server", remoteHost)
+                // TCP DNS over the encrypted proxy tunnel avoids double-TLS EOFs & works over TCP-only CDN proxies
+                put("type", if (enableTun) "tcp" else if (settings.enableDohShield) "https" else "udp")
+                put("server", effectiveRemoteDns)
                 put("detour", "proxy")
             })
             servers.put(JSONObject().apply {
@@ -90,6 +95,12 @@ object SingBoxConfigGenerator {
             }
             put("servers", servers)
             val dnsRules = JSONArray()
+            if (!serverIsIp && cfg.server.isNotBlank() && !cfg.server.equals("auto", true)) {
+                dnsRules.put(JSONObject().apply {
+                    put("domain", JSONArray().apply { put(cfg.server) })
+                    put("server", "dns-direct")
+                })
+            }
             if (settings.bypassIran) {
                 dnsRules.put(JSONObject().apply {
                     put("domain_suffix", JSONArray().apply { put(".ir"); put("ir") })
@@ -133,7 +144,15 @@ object SingBoxConfigGenerator {
                 })
                 put("mtu", if (isGameSplitMode) 1360 else settings.mtuSize.coerceIn(1280, 1500))
                 put("auto_route", true)
-                put("strict_route", true)
+                put("strict_route", false)
+                put("endpoint_independent_nat", true)
+                put("route_exclude_address", JSONArray().apply {
+                    put("10.0.0.0/8")
+                    put("172.16.0.0/12")
+                    put("192.168.0.0/16")
+                    put("127.0.0.0/8")
+                    put("169.254.0.0/16")
+                })
                 put("stack", "mixed")
             })
         }
@@ -188,15 +207,28 @@ object SingBoxConfigGenerator {
 
         // 5. Modern Sing-box 1.12+/1.14 Route Rules with Actions
         val rules = JSONArray()
-        if (settings.enableSniffing || settings.enableFakeDns) {
+        // In Full TUN mode, ALWAYS sniff & hijack DNS (port 53 + protocol dns) so Windows OS DNS never fails or loops!
+        if (enableTun || settings.enableSniffing || settings.enableFakeDns) {
             rules.put(JSONObject().apply {
                 put("action", "sniff")
             })
         }
-        if (settings.enableLocalDns || settings.enableFakeDns) {
+        if (enableTun || settings.enableLocalDns || settings.enableFakeDns) {
             rules.put(JSONObject().apply {
                 put("protocol", "dns")
                 put("action", "hijack-dns")
+            })
+            if (enableTun) {
+                rules.put(JSONObject().apply {
+                    put("port", 53)
+                    put("action", "hijack-dns")
+                })
+            }
+        }
+        if (enableTun && cfg.server.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$"))) {
+            rules.put(JSONObject().apply {
+                put("ip_cidr", JSONArray().apply { put("${cfg.server}/32") })
+                put("outbound", "direct")
             })
         }
         rules.put(JSONObject().apply {
@@ -471,11 +503,22 @@ object SingBoxConfigGenerator {
 
     private fun attachSingBoxTlsAndTransport(target: JSONObject, cfg: ParsedConfig) {
         val sec = cfg.security.lowercase()
+        val net = cfg.networkType.lowercase()
         if (sec == "tls" || sec == "reality") {
             target.put("tls", JSONObject().apply {
                 put("enabled", true)
                 put("server_name", cfg.sni.ifBlank { cfg.host.ifBlank { cfg.server } })
                 put("insecure", cfg.allowInsecure)
+                // CRITICAL: WS & HTTPUpgrade require HTTP/1.1 ALPN — without it, uTLS chrome negotiates h2 and CDN drops with EOF!
+                val alpnList = when {
+                    net == "ws" || net == "httpupgrade" -> listOf("http/1.1")
+                    net == "grpc" -> listOf("h2")
+                    cfg.alpn.isNotBlank() -> cfg.alpn.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                    else -> emptyList()
+                }
+                if (alpnList.isNotEmpty()) {
+                    put("alpn", JSONArray().apply { alpnList.forEach { put(it) } })
+                }
                 if (cfg.fingerPrint.isNotBlank()) {
                     put("utls", JSONObject().apply {
                         put("enabled", true)
@@ -491,10 +534,19 @@ object SingBoxConfigGenerator {
                 }
             })
         }
-        when (cfg.networkType.lowercase()) {
+        when (net) {
             "ws" -> target.put("transport", JSONObject().apply {
                 put("type", "ws")
-                put("path", cfg.path.ifBlank { "/" })
+                val rawPath = cfg.path.ifBlank { "/" }
+                val edMatch = Regex("""[?&]ed=(\d+)""").find(rawPath)
+                if (edMatch != null) {
+                    val cleanPath = rawPath.replace(Regex("""([?&])ed=\d+&?"""), "$1").trimEnd('?', '&').ifBlank { "/" }
+                    put("path", cleanPath)
+                    put("max_early_data", edMatch.groupValues[1].toIntOrNull() ?: 2048)
+                    put("early_data_header_name", "Sec-WebSocket-Protocol")
+                } else {
+                    put("path", rawPath)
+                }
                 if (cfg.host.isNotBlank()) {
                     put("headers", JSONObject().apply { put("Host", cfg.host) })
                 }

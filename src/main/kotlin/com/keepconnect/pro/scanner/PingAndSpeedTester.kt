@@ -91,19 +91,17 @@ object PingAndSpeedTester {
     }
 
     /**
-     * Ultra-Fast, Protocol-Accurate Ping:
-     * - FirefoxVPN: real Fastly TLS/ALPN h2 handshake (respects pinned IP & SNI fragment)
-     * - Aether / MASQUE / WARP / Gool / Psiphon: real active tunnel HTTP 204 or MASQUE TLS probe
-     * - OperaVPN: real SurfEasy edge TLS probe
-     * - Hysteria2 / TUIC: real QUIC Initial UDP probe (RFC 9000) with TCP fallback
-     * - WireGuard / AmneziaWG: UDP datagram probe
-     * - VLESS / VMess / Trojan / SS / SSH / SOCKS: TLS+SNI handshake (or TCP)
+     * Ultra-Fast, Authentic 1-RTT Ping:
+     * - Resolves DNS outside the timer (cached) so DNS overhead never inflates ping
+     * - TCP protocols (VLESS/VMess/Trojan/SS/SSH/Opera/Serverless): pure 1-RTT TCP SYN->SYN-ACK connect RTT
+     * - UDP/QUIC protocols (Hysteria2/TUIC/WireGuard/AmneziaWG/Aether): authentic 1-RTT RFC 9000 QUIC/UDP probe
+     * - Connected active server: warm 1-RTT Keep-Alive HTTP 204 latency inside the live tunnel
      */
-    suspend fun pingSingleServer(node: ServerNode, timeoutMs: Int = 2200): Int = withContext(Dispatchers.IO) {
-        // If this exact server is currently connected, always measure LIVE through the active tunnel!
+    suspend fun pingSingleServer(node: ServerNode, timeoutMs: Int = 1800): Int = withContext(Dispatchers.IO) {
+        // If this exact server is currently connected, always measure LIVE warm RTT through the active tunnel!
         val live = TunnelOrchestrator.liveState.value
         if (TunnelOrchestrator.isConnected && live.activeServer?.id == node.id) {
-            val liveMs = TunnelOrchestrator.retestActiveConnectionLatency(timeoutMs.coerceAtLeast(5000)).toInt()
+            val liveMs = TunnelOrchestrator.retestActiveConnectionLatency(timeoutMs.coerceAtLeast(4500)).toInt()
             if (liveMs > 0) return@withContext liveMs
         }
         val rawDecrypted = SubscriptionAndVipManager.decryptVipPayload(node.rawConfig)
@@ -120,60 +118,86 @@ object PingAndSpeedTester {
 
         if (proto in setOf("firefoxvpn", "fxvpn", "ffvpn")) {
             val cfg = parsed ?: com.keepconnect.pro.parser.ParsedConfig(protocol = "firefoxvpn", server = host ?: "p.m1.fastly-masque.net", port = port)
+            val edgeIp = resolveHostCached(cfg.server.ifBlank { "p.m1.fastly-masque.net" })
+            val fastTcp = tcpProbe(edgeIp, port, timeoutMs)
+            if (fastTcp > 0) return@withContext fastTcp
             val ms = FirefoxVpnEngine.measureEdgePing(cfg, timeoutMs).toInt()
             return@withContext if (ms > 0) ms else -2
         }
 
         if (proto == "operavpn") {
-            val tlsMs = tlsProbe("77.111.247.143", 443, "eu0.sec-tunnel.com", timeoutMs)
-            return@withContext if (tlsMs > 0) tlsMs else tcpProbe("77.111.247.143", 443, timeoutMs)
+            return@withContext tcpProbe("77.111.247.143", 443, timeoutMs)
         }
 
         if (proto in setOf("serverless", "domainfronting")) {
             val ip = resolveHostCached(host ?: "162.159.135.42")
-            val sni = parsed?.sni?.ifBlank { "www.cloudflare.com" } ?: "www.cloudflare.com"
-            val tlsMs = tlsProbe(ip, port, sni, timeoutMs)
-            return@withContext if (tlsMs > 0) tlsMs else tcpProbe(ip, port, timeoutMs)
+            return@withContext tcpProbe(ip, port, timeoutMs)
         }
 
         if (parsed != null && AetherEngine.shouldUseAether(parsed)) {
             if (AetherEngine.isRunning) {
                 val activePort = AetherEngine.runtimeState.value.activeSocksPort
-                val activeMs = AetherEngine.measureRealSocks5Http204(activePort, timeoutMs).toInt()
+                val activeMs = measureWarmHttp204ViaProxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", activePort)), timeoutMs)
                 if (activeMs > 0) return@withContext activeMs
             }
             val edgeHost = host ?: "162.159.198.1"
             val edgePort = if (host == null) 443 else port
-            val sni = parsed.sni.ifBlank { "www.cloudflare.com" }
+            val ip = resolveHostCached(edgeHost)
             val ms = if (parsed.mode in setOf("wg", "wiw")) {
-                quicOrUdpProbe(resolveHostCached(edgeHost), if (host == null) 2408 else edgePort, timeoutMs)
+                quicOrUdpProbe(ip, if (host == null) 2408 else edgePort, timeoutMs)
             } else {
-                tlsProbe(resolveHostCached(edgeHost), edgePort, sni, timeoutMs)
+                tcpProbe(ip, edgePort, timeoutMs)
             }
-            return@withContext if (ms > 0) ms else tcpProbe(resolveHostCached(edgeHost), 443, timeoutMs)
+            return@withContext if (ms > 0) ms else tcpProbe(ip, 443, timeoutMs)
         }
 
         if (host.isNullOrBlank()) return@withContext -2
         val targetIp = resolveHostCached(host)
+        if (targetIp.isBlank()) return@withContext -2
 
-        if (proto in setOf("hysteria2", "hy2", "tuic", "tuicv5")) {
+        if (proto in setOf("hysteria2", "hy2", "tuic", "tuicv5", "wireguard", "wg", "amneziawg", "awg")) {
             val qMs = quicOrUdpProbe(targetIp, port, timeoutMs)
             return@withContext if (qMs > 0) qMs else tcpProbe(targetIp, port, timeoutMs)
         }
 
-        if (proto in setOf("wireguard", "wg", "amneziawg", "awg")) {
-            val uMs = quicOrUdpProbe(targetIp, port, timeoutMs)
-            return@withContext if (uMs > 0) uMs else tcpProbe(targetIp, port, timeoutMs)
-        }
+        // Pure 1-RTT TCP SYN->SYN-ACK latency on pre-resolved IP (fast, smooth & authentic network RTT!)
+        return@withContext tcpProbe(targetIp, port, timeoutMs)
+    }
 
-        val sec = parsed?.security?.lowercase().orEmpty()
-        return@withContext if (sec == "tls" || sec == "reality") {
-            val sni = parsed?.sni?.ifBlank { parsed.host.ifBlank { host } } ?: host
-            val tlsMs = tlsProbe(targetIp, port, sni, timeoutMs)
-            if (tlsMs > 0) tlsMs else tcpProbe(targetIp, port, timeoutMs)
-        } else {
-            tcpProbe(targetIp, port, timeoutMs)
+    /**
+     * Measures true WARM 1-RTT HTTP 204 latency through a proxy (reuses Keep-Alive TLS socket so
+     * cold TLS handshake overhead does NOT inflate the reported ping!).
+     */
+    fun measureWarmHttp204ViaProxy(proxy: Proxy, timeoutMs: Int = 5000): Int {
+        val client = OkHttpClient.Builder()
+            .proxy(proxy)
+            .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .build()
+        val urls = listOf(
+            "http://www.gstatic.com/generate_204",
+            "http://cp.cloudflare.com/generate_204",
+            "https://www.gstatic.com/generate_204"
+        )
+        for (url in urls) {
+            try {
+                // 1st call establishes TCP/TLS tunnel; 2nd call on the SAME Keep-Alive socket measures TRUE 1-RTT delay!
+                val req = Request.Builder().url(url).header("Connection", "keep-alive").build()
+                var firstMs = -1
+                client.newCall(req).execute().use { r1 ->
+                    if (r1.code !in 200..399) return@use
+                    val t0 = System.nanoTime()
+                    client.newCall(req).execute().use { r2 ->
+                        if (r2.code in 200..399) {
+                            firstMs = ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
+                        }
+                    }
+                }
+                if (firstMs > 0) return firstMs
+            } catch (_: Throwable) {
+            }
         }
+        return -2
     }
 
     /**
@@ -270,8 +294,9 @@ object PingAndSpeedTester {
             }
             if (!listening || !proc.isAlive) return@withContext -2
 
-            val rtt = AetherEngine.measureRealSocks5Http204(testPort, (timeoutMs - 2200).coerceIn(2200, 5500)).toInt()
-            if (rtt > 0) rtt else -2
+            val httpProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", testPort + 500))
+            val warmRtt = measureWarmHttp204ViaProxy(httpProxy, (timeoutMs - 2200).coerceIn(2400, 5500))
+            if (warmRtt > 0) warmRtt else AetherEngine.measureRealSocks5Http204(testPort, (timeoutMs - 2200).coerceIn(2200, 5000)).toInt().let { if (it > 0) it else -2 }
         } catch (_: Throwable) {
             -2
         } finally {
@@ -364,13 +389,15 @@ object PingAndSpeedTester {
         }
     }
 
-    fun tcpProbe(host: String, port: Int, timeoutMs: Int = 2200): Int {
+    fun tcpProbe(host: String, port: Int, timeoutMs: Int = 1800): Int {
         var s: Socket? = null
         return try {
-            val t0 = System.nanoTime()
+            // Resolve address OUTSIDE timer so DNS lookup never inflates pure network RTT
+            val addr = InetSocketAddress(InetAddress.getByName(host), port)
             s = Socket()
             s.tcpNoDelay = true
-            s.connect(InetSocketAddress(host, port), timeoutMs)
+            val t0 = System.nanoTime()
+            s.connect(addr, timeoutMs)
             ((System.nanoTime() - t0) / 1_000_000L).toInt().coerceAtLeast(1)
         } catch (_: Throwable) {
             -2

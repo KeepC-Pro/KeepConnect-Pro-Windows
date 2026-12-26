@@ -197,19 +197,6 @@ fun SniSpoofingScreen() {
                                 }
                             )
                         }
-                        if (!isAdmin && cfg.injectorMode != SniInjectorMode.JVM_SNI_SPLIT) {
-                            SculptedButton(
-                                text = tr("اجرا با Admin", "Elevate UAC"),
-                                icon = Icons.Rounded.Bolt,
-                                height = 34.dp,
-                                colorStart = p.accentAmethyst,
-                                colorEnd = Color(0xFF6366F1),
-                                onClick = {
-                                    val ok = WindowsSystemIntegration.relaunchAsAdmin()
-                                    if (!ok) DesktopToastManager.show("Right-click KeepConnectPro.exe -> Run as administrator", error = true)
-                                }
-                            )
-                        }
                     }
                 }
 

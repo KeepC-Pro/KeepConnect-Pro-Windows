@@ -99,7 +99,7 @@ object WindowsGameOptimizer {
     fun applyGamingDnsToAdapter(adapterName: String, primaryDns: String, secondaryDns: String): Pair<Boolean, String> {
         if (!WindowsSystemIntegration.isWindowsOs) return false to "Windows only"
         if (!WindowsSystemIntegration.isRunningAsAdmin()) {
-            return false to "Setting Windows Adapter DNS requires Administrator rights (click Elevate UAC)"
+            return false to "Setting Windows Adapter DNS requires Administrator rights"
         }
         val cleanAdapter = adapterName.trim().ifBlank { detectPrimaryActiveAdapterName() }
         return try {
@@ -131,7 +131,7 @@ object WindowsGameOptimizer {
     fun restoreAutoDhcpDns(adapterName: String): Pair<Boolean, String> {
         if (!WindowsSystemIntegration.isWindowsOs) return false to "Windows only"
         if (!WindowsSystemIntegration.isRunningAsAdmin()) {
-            return false to "Restoring Windows Adapter DNS requires Administrator rights (click Elevate UAC)"
+            return false to "Restoring Windows Adapter DNS requires Administrator rights"
         }
         val cleanAdapter = adapterName.trim().ifBlank { detectPrimaryActiveAdapterName() }
         return try {
@@ -154,7 +154,7 @@ object WindowsGameOptimizer {
     fun applyWindowsGamingNetworkTweaks(): Pair<Boolean, String> {
         if (!WindowsSystemIntegration.isWindowsOs) return false to "Windows only"
         if (!WindowsSystemIntegration.isRunningAsAdmin()) {
-            return false to "Windows TCP/QoS Registry Tweaks require Administrator rights (click Elevate UAC)"
+            return false to "Windows TCP/QoS Registry Tweaks require Administrator rights"
         }
         return try {
             // 1. Disable Windows Multimedia Network Throttling (0xFFFFFFFF) + SystemResponsiveness = 0
@@ -185,7 +185,7 @@ object WindowsGameOptimizer {
     fun restoreWindowsDefaultNetworkTweaks(): Pair<Boolean, String> {
         if (!WindowsSystemIntegration.isWindowsOs) return false to "Windows only"
         if (!WindowsSystemIntegration.isRunningAsAdmin()) {
-            return false to "Restoring Registry Defaults requires Administrator rights (click Elevate UAC)"
+            return false to "Restoring Registry Defaults requires Administrator rights"
         }
         return try {
             // Restore standard Windows defaults (NetworkThrottlingIndex = 10, SystemResponsiveness = 20)

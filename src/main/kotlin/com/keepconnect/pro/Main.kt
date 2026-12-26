@@ -155,6 +155,7 @@ fun main(args: Array<String>) {
         val trayState = rememberTrayState()
 
         LaunchedEffect(Unit) {
+            TunnelOrchestrator.refreshDirectIspInfoAsync()
             WindowsPushNotificationManager.setOnNewMessageListener { msg ->
                 DesktopToastManager.show("🔔 ${msg.title}: ${msg.body.lineSequence().firstOrNull().orEmpty()}")
                 runCatching {
@@ -162,6 +163,38 @@ fun main(args: Array<String>) {
                 }
             }
             WindowsPushNotificationManager.startBackgroundPolling()
+
+            // Seamless single-window auto-action after automatic Administrator restart (Full TUN / OpenVPN / GameBoost / SNI)
+            val pending = WindowsSystemIntegration.consumePendingAdminAction()
+            if (pending.isNotBlank() && WindowsSystemIntegration.isRunningAsAdmin()) {
+                when {
+                    pending == "mode_tun" -> {
+                        AppRepository.updateSettings { it.copy(connectionMode = ConnectionMode.TUN_VPN) }
+                        DesktopToastManager.show("Full TUN VPN mode ready ✓")
+                    }
+                    pending.startsWith("connect_tun:") -> {
+                        val srvId = pending.removePrefix("connect_tun:").trim()
+                        AppRepository.updateSettings { it.copy(connectionMode = ConnectionMode.TUN_VPN) }
+                        val srv = AppRepository.servers.value.firstOrNull { it.id == srvId } ?: AppRepository.getSelectedServer()
+                        if (srv != null) TunnelOrchestrator.connect(srv)
+                    }
+                    pending.startsWith("connect_ovpn:") -> {
+                        val srvId = pending.removePrefix("connect_ovpn:").trim()
+                        activeTab = DesktopTab.OPENVPN
+                        val srv = AppRepository.servers.value.firstOrNull { it.id == srvId }
+                        if (srv != null) TunnelOrchestrator.connect(srv)
+                    }
+                    pending.startsWith("game_boost:") -> {
+                        activeTab = DesktopTab.GAME_BOOSTER
+                        DesktopToastManager.show("Game Booster TUN ready ✓")
+                    }
+                    pending == "start_sni" -> {
+                        activeTab = DesktopTab.SNI_SPOOFING
+                        DesktopToastManager.show("SNI Spoofing ready ✓")
+                    }
+                }
+            }
+
             if (settings.autoUpdateSubsOnStart) {
                 val subs = AppRepository.subscriptions.value.filter { it.enabled }
                 subs.forEach { sub ->

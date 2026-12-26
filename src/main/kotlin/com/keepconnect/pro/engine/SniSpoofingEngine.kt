@@ -231,7 +231,7 @@ object SniSpoofingEngine {
                 return false to "Native sni-spoofing.exe + WinDivert not installed yet. Click 'Install Native Engine' or switch to Zero-Admin JVM SNI-Split mode."
             }
             if (!WindowsSystemIntegration.isRunningAsAdmin()) {
-                return false to "WinDivert kernel packet injection requires Administrator rights (click 'Elevate UAC' or use Zero-Admin JVM SNI-Split mode)."
+                return false to "WinDivert kernel packet injection requires Administrator rights (or use Zero-Admin JVM SNI-Split mode)."
             }
             return startNativeGoProcess(cfg)
         }

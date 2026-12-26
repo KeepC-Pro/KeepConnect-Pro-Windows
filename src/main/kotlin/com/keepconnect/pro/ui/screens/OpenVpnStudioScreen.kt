@@ -144,8 +144,8 @@ fun OpenVpnStudioScreen() {
                                 active = ovpnInstalled
                             )
                             OvpnLedPill(
-                                label = if (isAdmin) "Admin • Wintun OK" else tr("نیاز به Admin (UAC)", "Admin Needed"),
-                                color = if (isAdmin) p.accentCyan else p.accentGold,
+                                label = if (isAdmin) "Admin • Wintun Ready" else tr("اتصال خودکار با دسترسی Admin", "Auto-Admin on Connect"),
+                                color = if (isAdmin) p.accentCyan else p.textMuted,
                                 active = isAdmin
                             )
                             OvpnLedPill(
@@ -181,20 +181,6 @@ fun OpenVpnStudioScreen() {
                                             error = !ok
                                         )
                                     }
-                                }
-                            }
-                        )
-                    }
-                    if (!isAdmin) {
-                        SculptedButton(
-                            text = tr("اجرا با Admin", "Elevate UAC"),
-                            icon = Icons.Rounded.Bolt,
-                            height = 36.dp,
-                            colorStart = p.accentGold,
-                            colorEnd = Color(0xFFD97706),
-                            onClick = {
-                                if (!WindowsSystemIntegration.relaunchAsAdmin()) {
-                                    DesktopToastManager.show("Right-click KeepConnectPro.exe -> Run as administrator", error = true)
                                 }
                             }
                         )

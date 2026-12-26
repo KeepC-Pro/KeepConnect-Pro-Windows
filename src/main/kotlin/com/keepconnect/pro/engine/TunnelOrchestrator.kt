@@ -34,6 +34,14 @@ import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
+data class DirectIspInfo(
+    val directIp: String = "",
+    val directIsp: String = "",
+    val directCountryCode: String = "",
+    val directLocation: String = "",
+    val isLoading: Boolean = false
+)
+
 object TunnelOrchestrator {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectSeq = AtomicLong(0L)
@@ -41,8 +49,14 @@ object TunnelOrchestrator {
     private val _liveState = MutableStateFlow(TunnelLiveState())
     val liveState: StateFlow<TunnelLiveState> = _liveState.asStateFlow()
 
+    private val _directIsp = MutableStateFlow(DirectIspInfo())
+    val directIsp: StateFlow<DirectIspInfo> = _directIsp.asStateFlow()
+
     @Volatile
     private var nativeProcess: Process? = null
+
+    @Volatile
+    private var tunWrapperProcess: Process? = null
 
     @Volatile
     private var nativeHttpBridge: LocalHttpToSocksBridge? = null
@@ -80,12 +94,20 @@ object TunnelOrchestrator {
         AppRepository.selectServer(server.id)
 
         val settings = AppRepository.settings.value
-        if (settings.connectionMode == ConnectionMode.TUN_VPN && !WindowsSystemIntegration.isRunningAsAdmin()) {
-            AppLogger.warn("TUN", "Windows TUN VPN mode requires Administrator rights. Falling back to System Proxy or elevate via UAC.")
-            _liveState.value = _liveState.value.copy(
-                status = ConnectionStatus.ERROR,
-                statusMessage = "TUN Mode requires Administrator (Run as Admin or use System Proxy)"
-            )
+        val needsAdmin = settings.connectionMode == ConnectionMode.TUN_VPN ||
+            server.protocol.equals("OPENVPN", ignoreCase = true) ||
+            server.protocol.equals("OVPN", ignoreCase = true)
+        if (needsAdmin && !WindowsSystemIntegration.isRunningAsAdmin()) {
+            AppLogger.info("TUN", "Restarting in Administrator mode for Full TUN / OpenVPN...")
+            val ok = WindowsSystemIntegration.relaunchElevatedAndExit("connect_tun:${server.id}") {
+                shutdownSynchronouslyOnExit()
+            }
+            if (!ok) {
+                _liveState.value = _liveState.value.copy(
+                    status = ConnectionStatus.ERROR,
+                    statusMessage = "Administrator permission was cancelled"
+                )
+            }
             return
         }
 
@@ -236,10 +258,15 @@ object TunnelOrchestrator {
             return
         }
         if (!WindowsSystemIntegration.isRunningAsAdmin()) {
-            _liveState.value = _liveState.value.copy(
-                status = ConnectionStatus.ERROR,
-                statusMessage = "Per-Game TUN Boost requires Administrator rights (click Elevate UAC)"
-            )
+            val ok = WindowsSystemIntegration.relaunchElevatedAndExit("game_boost:${server.id}") {
+                shutdownSynchronouslyOnExit()
+            }
+            if (!ok) {
+                _liveState.value = _liveState.value.copy(
+                    status = ConnectionStatus.ERROR,
+                    statusMessage = "Administrator permission was cancelled"
+                )
+            }
             return
         }
         val mySeq = connectSeq.incrementAndGet()
@@ -301,10 +328,15 @@ object TunnelOrchestrator {
      */
     fun connectOpenVpn(server: ServerNode, launchOptions: OpenVpnLaunchOptions) {
         if (!WindowsSystemIntegration.isRunningAsAdmin()) {
-            _liveState.value = _liveState.value.copy(
-                status = ConnectionStatus.ERROR,
-                statusMessage = "OpenVPN Wintun/TUN requires Administrator rights (click Elevate UAC)"
-            )
+            val ok = WindowsSystemIntegration.relaunchElevatedAndExit("connect_ovpn:${server.id}") {
+                shutdownSynchronouslyOnExit()
+            }
+            if (!ok) {
+                _liveState.value = _liveState.value.copy(
+                    status = ConnectionStatus.ERROR,
+                    statusMessage = "Administrator permission was cancelled"
+                )
+            }
             return
         }
         val mySeq = connectSeq.incrementAndGet()
@@ -387,47 +419,33 @@ object TunnelOrchestrator {
     }
 
     /**
-     * Measures real HTTPS 204 latency right through the currently connected tunnel
-     * (preferring local HTTP proxy CONNECT for 100% remote DNS + HTTPS port 443 compatibility
-     * across FirefoxVPN, OperaVPN, Xray, Sing-box, Aether, StormDNS, and OpenVPN)
-     * and updates both liveState.liveLatencyMs and the active server's ping in AppRepository.
+     * Measures true WARM 1-RTT HTTP 204 latency right through the currently connected tunnel
+     * (reusing Keep-Alive socket so cold TLS handshake never inflates ping!)
      */
-    suspend fun retestActiveConnectionLatency(timeoutMs: Int = 6000): Long = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    suspend fun retestActiveConnectionLatency(timeoutMs: Int = 5500): Long = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val cur = _liveState.value
         if (cur.status != ConnectionStatus.CONNECTED) {
             return@withContext -2L
         }
 
-        fun probeHttps204(proxy: Proxy, perTimeoutMs: Int): Long {
-            val client = OkHttpClient.Builder()
-                .proxy(proxy)
-                .connectTimeout(perTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
-                .readTimeout(perTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
-                .build()
-            for (url in listOf("https://cp.cloudflare.com/generate_204", "https://www.gstatic.com/generate_204")) {
-                val ms = runCatching {
-                    val t0 = System.nanoTime()
-                    client.newCall(Request.Builder().url(url).header("Connection", "close").build()).execute().use { resp ->
-                        if (resp.code in 200..399) ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L) else -1L
-                    }
-                }.getOrDefault(-1L)
-                if (ms > 0L) return ms
-            }
-            return -1L
-        }
-
         var ms = -1L
-        // 1. Local HTTP Proxy (CONNECT host:443 -> remote DNS + HTTPS port 443 works on EVERY engine including FirefoxVPN & OperaVPN!)
+        // 1. Local HTTP Proxy -> warm Keep-Alive 1-RTT HTTP 204 (works across Xray, Sing-box, FirefoxVPN, OperaVPN, Aether, DNS)
         if (cur.localHttpPort in 1024..65535) {
-            ms = probeHttps204(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", cur.localHttpPort)), timeoutMs)
+            ms = com.keepconnect.pro.scanner.PingAndSpeedTester
+                .measureWarmHttp204ViaProxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", cur.localHttpPort)), timeoutMs)
+                .toLong()
         }
-        // 2. Fallback: raw SOCKS5 ATYP=0x03 domain connect (port 80/443)
+        // 2. Fallback: raw SOCKS5 warm probe
         if (ms <= 0L && cur.localSocksPort in 1024..65535) {
-            ms = AetherEngine.measureRealSocks5Http204(cur.localSocksPort, timeoutMs)
+            ms = com.keepconnect.pro.scanner.PingAndSpeedTester
+                .measureWarmHttp204ViaProxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", cur.localSocksPort)), timeoutMs)
+                .toLong()
         }
-        // 3. OS-level TUN (e.g. OpenVPN with no local proxy port): direct HTTPS 204 over active TUN
+        // 3. OS-level TUN (e.g. OpenVPN with no local proxy port): direct warm HTTP 204 over active TUN
         if (ms <= 0L && cur.localHttpPort !in 1024..65535 && cur.localSocksPort !in 1024..65535) {
-            ms = probeHttps204(Proxy.NO_PROXY, timeoutMs)
+            ms = com.keepconnect.pro.scanner.PingAndSpeedTester
+                .measureWarmHttp204ViaProxy(Proxy.NO_PROXY, timeoutMs)
+                .toLong()
         }
 
         val finalMs = if (ms > 0L) ms else -2L
@@ -436,6 +454,70 @@ object TunnelOrchestrator {
             cur.activeServer?.id?.let { AppRepository.updateServerPing(it, finalMs.toInt()) }
         }
         finalMs
+    }
+
+    /**
+     * Queries the user's real Direct ISP IP, ISP Name, and Location directly (bypassing local proxy)
+     * across 3 resilient GeoIP providers so the Dashboard always shows accurate Direct IP ISP + ISP!
+     */
+    fun refreshDirectIspInfoAsync() {
+        scope.launch {
+            _directIsp.value = _directIsp.value.copy(isLoading = true)
+            val info = fetchIpAndIspFromProviders(Proxy.NO_PROXY, timeoutSec = 6)
+            if (info != null) {
+                _directIsp.value = DirectIspInfo(
+                    directIp = info.first,
+                    directIsp = info.second,
+                    directCountryCode = info.third,
+                    directLocation = info.fourth,
+                    isLoading = false
+                )
+            } else {
+                _directIsp.value = _directIsp.value.copy(isLoading = false)
+            }
+        }
+    }
+
+    private data class GeoQuad(val first: String, val second: String, val third: String, val fourth: String)
+
+    private fun fetchIpAndIspFromProviders(proxy: Proxy, timeoutSec: Long = 7): GeoQuad? {
+        val client = OkHttpClient.Builder()
+            .proxy(proxy)
+            .connectTimeout(timeoutSec, TimeUnit.SECONDS)
+            .readTimeout(timeoutSec, TimeUnit.SECONDS)
+            .build()
+        val endpoints = listOf(
+            "https://ipwho.is/",
+            "http://ip-api.com/json/?fields=status,country,countryCode,city,isp,org,as,query",
+            "https://ipapi.co/json/"
+        )
+        for (url in endpoints) {
+            try {
+                val req = Request.Builder().url(url).header("User-Agent", "KeepConnectPro/1.2.0").build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val raw = resp.body?.string().orEmpty()
+                    if (!raw.trim().startsWith("{")) return@use
+                    val obj = JSONObject(raw)
+                    val ip = obj.optString("ip").ifBlank { obj.optString("query") }.trim()
+                    if (ip.isBlank()) return@use
+                    val cc = obj.optString("country_code").ifBlank { obj.optString("countryCode") }.uppercase().trim()
+                    val city = obj.optString("city").ifBlank { obj.optString("country") }.trim()
+                    val connObj = obj.optJSONObject("connection")
+                    val isp = listOf(
+                        connObj?.optString("isp").orEmpty(),
+                        connObj?.optString("org").orEmpty(),
+                        obj.optString("isp"),
+                        obj.optString("org"),
+                        obj.optString("as")
+                    ).firstOrNull { it.isNotBlank() }.orEmpty().trim()
+                    val loc = if (cc.isNotBlank() && city.isNotBlank()) "$cc • $city" else city.ifBlank { cc }
+                    return GeoQuad(ip, isp.ifBlank { "Unknown ISP" }, cc, loc)
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return null
     }
 
     fun disconnect() {
@@ -477,7 +559,21 @@ object TunnelOrchestrator {
         // 1. Built-in Zero-Binary Engines
         if (proto == "operavpn") {
             val ok = OperaFreeVpnEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
-            return if (ok) true to "OPERA-FREE" else false to "Opera VPN gateway handshake failed"
+            if (!ok) return false to "Opera VPN gateway handshake failed"
+            if (settings.connectionMode == ConnectionMode.TUN_VPN) {
+                val sbExe = WindowsNativeCoreManager.getSingBoxExe()
+                if (sbExe.isFile) {
+                    val tunRes = startSingBoxProcess(
+                        sbExe = sbExe,
+                        rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#OperaVPN-TUN",
+                        settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
+                        forceTun = true,
+                        asWrapper = true
+                    )
+                    if (tunRes.first) return true to "OPERA-FREE + TUN"
+                }
+            }
+            return true to "OPERA-FREE"
         }
         if (proto in setOf("firefoxvpn", "fxvpn", "ffvpn")) {
             val res = FirefoxVpnEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
@@ -489,7 +585,8 @@ object TunnelOrchestrator {
                         sbExe = sbExe,
                         rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#FirefoxVPN-TUN",
                         settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
-                        forceTun = true
+                        forceTun = true,
+                        asWrapper = true
                     )
                     if (tunRes.first) return true to "${res.second} + TUN"
                 }
@@ -498,19 +595,47 @@ object TunnelOrchestrator {
         }
         if (proto == "ssh") {
             val ok = SshTunnelEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
-            return if (ok) true to "SSH-JSCH" else false to "SSH authentication or connection failed"
+            if (!ok) return false to "SSH authentication or connection failed"
+            if (settings.connectionMode == ConnectionMode.TUN_VPN) {
+                val sbExe = WindowsNativeCoreManager.getSingBoxExe()
+                if (sbExe.isFile) {
+                    val tunRes = startSingBoxProcess(
+                        sbExe = sbExe,
+                        rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#SSH-TUN",
+                        settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
+                        forceTun = true,
+                        asWrapper = true
+                    )
+                    if (tunRes.first) return true to "SSH-JSCH + TUN"
+                }
+            }
+            return true to "SSH-JSCH"
         }
         if (proto in setOf("serverless", "domainfronting") &&
             (settings.coreEngineChoice == CoreEngineChoice.BUILT_IN || !WindowsNativeCoreManager.getXrayExe().isFile)
         ) {
             val ok = DpiBypassEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
-            return if (ok) true to "ANTI-DPI-JVM" else false to "Could not bind Anti-DPI local ports"
+            if (!ok) return false to "Could not bind Anti-DPI local ports"
+            if (settings.connectionMode == ConnectionMode.TUN_VPN) {
+                val sbExe = WindowsNativeCoreManager.getSingBoxExe()
+                if (sbExe.isFile) {
+                    val tunRes = startSingBoxProcess(
+                        sbExe = sbExe,
+                        rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#Serverless-TUN",
+                        settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
+                        forceTun = true,
+                        asWrapper = true
+                    )
+                    if (tunRes.first) return true to "ANTI-DPI-JVM + TUN"
+                }
+            }
+            return true to "ANTI-DPI-JVM"
         }
 
         // 1b. OpenVPN (.ovpn) via native OpenVPN 2.6 + Wintun
         if (proto == "openvpn" || proto == "ovpn") {
             if (!WindowsSystemIntegration.isRunningAsAdmin()) {
-                return false to "OpenVPN Wintun/TUN requires Administrator rights (click Elevate UAC)"
+                return false to "OpenVPN requires Administrator rights"
             }
             var ovpnExe = WindowsNativeCoreManager.findOpenVpnExe()
             if (ovpnExe == null) {
@@ -620,6 +745,37 @@ object TunnelOrchestrator {
         }
 
         // 3. Decide between Sing-box and Xray-core
+        val isXrayOnlyTransport = parsed.networkType.lowercase() in setOf("xhttp", "splithttp", "kcp", "mkcp")
+        if (settings.connectionMode == ConnectionMode.TUN_VPN && isXrayOnlyTransport) {
+            // Xray-only transports (xhttp/splithttp/kcp) in Full TUN mode: run Xray locally + wrap in Sing-box Wintun TUN!
+            var xrayExe = WindowsNativeCoreManager.getXrayExe()
+            if (!xrayExe.isFile) {
+                updateConnectingMessage(seq, "Downloading Xray-core Windows x64...")
+                WindowsNativeCoreManager.installOrUpdateCore("xray", 0)
+                xrayExe = WindowsNativeCoreManager.getXrayExe()
+            }
+            if (!xrayExe.isFile) return false to "Xray-core not installed"
+            val xrayRes = startXrayProcess(xrayExe, rawConfig, settings)
+            if (!xrayRes.first) return xrayRes
+            var sbExe = WindowsNativeCoreManager.getSingBoxExe()
+            if (!sbExe.isFile) {
+                updateConnectingMessage(seq, "Downloading Sing-box Windows x64 TUN core...")
+                WindowsNativeCoreManager.installOrUpdateCore("singbox", 0)
+                sbExe = WindowsNativeCoreManager.getSingBoxExe()
+            }
+            if (sbExe.isFile) {
+                val tunRes = startSingBoxProcess(
+                    sbExe = sbExe,
+                    rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#Xray-TUN",
+                    settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
+                    forceTun = true,
+                    asWrapper = true
+                )
+                if (tunRes.first) return true to "${xrayRes.second} + TUN"
+            }
+            return xrayRes
+        }
+
         val useSingBox = settings.connectionMode == ConnectionMode.TUN_VPN ||
             settings.coreEngineChoice == CoreEngineChoice.SING_BOX ||
             SingBoxConfigGenerator.isRawSingBoxJson(rawConfig) ||
@@ -698,7 +854,8 @@ object TunnelOrchestrator {
         rawConfig: String,
         settings: AppSettingsState,
         forceTun: Boolean = false,
-        gameProcessNames: List<String> = emptyList()
+        gameProcessNames: List<String> = emptyList(),
+        asWrapper: Boolean = false
     ): Pair<Boolean, String> {
         return try {
             val enableTun = forceTun || settings.connectionMode == ConnectionMode.TUN_VPN
@@ -724,12 +881,12 @@ object TunnelOrchestrator {
             pb.directory(AppPaths.singBoxDir)
             pb.redirectErrorStream(true)
             val proc = pb.start()
-            nativeProcess = proc
+            if (asWrapper) tunWrapperProcess = proc else nativeProcess = proc
             attachProcessLogPipe(proc, "Sing-box")
 
             if (!waitForLocalPortOrAlive(proc, settings.localSocksPort, 5000)) {
                 runCatching { proc.destroyForcibly() }
-                nativeProcess = null
+                if (asWrapper) tunWrapperProcess = null else nativeProcess = null
                 return false to "Sing-box exited during startup (check Logs tab)"
             }
             true to if (gameProcessNames.isNotEmpty()) "GAME-TUN" else if (enableTun) "SING-BOX TUN" else "SING-BOX"
@@ -909,62 +1066,33 @@ object TunnelOrchestrator {
 
     private fun probeExitGeoAndLatencyAsync(seq: Long, socksPort: Int, httpPort: Int = 0) {
         scope.launch {
-            delay(650)
+            delay(550)
             if (seq != connectSeq.get()) return@launch
             try {
-                // Prefer HTTP CONNECT proxy (remote DNS inside tunnel -> bypasses poisoned local ISP DNS!)
                 val proxy = when {
                     httpPort in 1024..65535 -> Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", httpPort))
                     socksPort in 1024..65535 -> Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))
                     else -> Proxy.NO_PROXY
                 }
-                val client = OkHttpClient.Builder()
-                    .proxy(proxy)
-                    .connectTimeout(7, TimeUnit.SECONDS)
-                    .readTimeout(7, TimeUnit.SECONDS)
-                    .build()
 
-                // 1. Measure real tunnel HTTPS-204 latency
-                var gotMs = -1L
-                for (probeUrl in listOf("https://cp.cloudflare.com/generate_204", "https://www.gstatic.com/generate_204")) {
-                    val t0 = System.nanoTime()
-                    runCatching {
-                        val req204 = Request.Builder().url(probeUrl).build()
-                        client.newCall(req204).execute().use { resp ->
-                            if (resp.code in 200..399 && seq == connectSeq.get()) {
-                                gotMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
-                            }
-                        }
-                    }
-                    if (gotMs > 0L) break
-                }
+                // 1. Measure real WARM 1-RTT tunnel HTTP 204 latency
+                val gotMs = com.keepconnect.pro.scanner.PingAndSpeedTester
+                    .measureWarmHttp204ViaProxy(proxy, 5500).toLong()
                 if (gotMs > 0L && seq == connectSeq.get()) {
                     _liveState.value = _liveState.value.copy(liveLatencyMs = gotMs)
                     _liveState.value.activeServer?.id?.let { AppRepository.updateServerPing(it, gotMs.toInt()) }
                 }
 
-                // 2. Fetch Exit IP & Geo Location
-                val geoReq = Request.Builder()
-                    .url("https://ipwho.is/")
-                    .header("User-Agent", "Mozilla/5.0")
-                    .build()
-                client.newCall(geoReq).execute().use { resp ->
-                    if (!resp.isSuccessful || seq != connectSeq.get()) return@use
-                    val obj = JSONObject(resp.body?.string().orEmpty())
-                    val ip = obj.optString("ip", "")
-                    val cc = obj.optString("country_code", "").uppercase()
-                    val city = obj.optString("city", "").ifBlank { obj.optString("country", "") }
-                    val isp = obj.optJSONObject("connection")?.optString("isp", "")
-                        .orEmpty().ifBlank { obj.optString("org", "") }
-                    if (ip.isNotBlank() && seq == connectSeq.get()) {
-                        _liveState.value = _liveState.value.copy(
-                            exitIp = ip,
-                            exitCountryCode = cc,
-                            exitLocation = if (cc.isNotBlank() && city.isNotBlank()) "$cc • $city" else city.ifBlank { cc },
-                            exitIsp = isp
-                        )
-                        AppLogger.info("GeoIP", "Tunnel Exit IP verified -> $ip ($cc • $city)")
-                    }
+                // 2. Fetch Exit IP & Exit ISP from 3 resilient GeoIP providers
+                val geo = fetchIpAndIspFromProviders(proxy, timeoutSec = 7)
+                if (geo != null && seq == connectSeq.get()) {
+                    _liveState.value = _liveState.value.copy(
+                        exitIp = geo.first,
+                        exitCountryCode = geo.third,
+                        exitLocation = geo.fourth,
+                        exitIsp = geo.second
+                    )
+                    AppLogger.info("GeoIP", "Tunnel Exit IP verified -> ${geo.first} (${geo.fourth} • ${geo.second})")
                 }
             } catch (_: Throwable) {
             }
@@ -990,6 +1118,13 @@ object TunnelOrchestrator {
         SshTunnelEngine.stop()
         runCatching { nativeHttpBridge?.stop() }
         nativeHttpBridge = null
+        tunWrapperProcess?.let { p ->
+            runCatching {
+                p.destroy()
+                if (!p.waitFor(600, TimeUnit.MILLISECONDS)) p.destroyForcibly()
+            }
+        }
+        tunWrapperProcess = null
         nativeProcess?.let { p ->
             runCatching {
                 p.destroy()

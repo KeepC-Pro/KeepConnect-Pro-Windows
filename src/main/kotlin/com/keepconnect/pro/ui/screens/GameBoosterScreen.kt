@@ -177,19 +177,6 @@ fun GameBoosterScreen() {
                         )
                     }
                 }
-                if (!isAdmin) {
-                    SculptedButton(
-                        text = tr("اجرا با Admin (برای TUN و DNS)", "Elevate Admin (UAC)"),
-                        icon = Icons.Rounded.Bolt,
-                        height = 34.dp,
-                        colorStart = p.accentGold,
-                        colorEnd = Color(0xFFD97706),
-                        onClick = {
-                            val ok = WindowsSystemIntegration.relaunchAsAdmin()
-                            if (!ok) DesktopToastManager.show("Right-click KeepConnectPro.exe -> Run as administrator", error = true)
-                        }
-                    )
-                }
             }
 
             Spacer(Modifier.height(12.dp))
