@@ -96,30 +96,50 @@ object XrayConfigGenerator {
 
         val hasGeoIp = AppPaths.geoIpDatFile.isFile && AppPaths.geoIpDatFile.length() > 100_000L
         val hasGeoSite = AppPaths.geoSiteDatFile.isFile && AppPaths.geoSiteDatFile.length() > 100_000L
+        val hasCustomIpRules = listOf(settings.customDirectRules, settings.customProxyRules, settings.customBlockRules)
+            .any { raw ->
+                raw.split(",", "\n", ";").map { it.trim() }.any { t ->
+                    t.startsWith("geoip:", true) || t.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}(/\\d{1,2})?$"))
+                }
+            }
+        // Only enable Xray local DNS when needed (bypassIran, FakeDNS, DoH Shield, Local DNS, or custom IP rules).
+        // When OFF, routing uses "AsIs" so Xray NEVER resolves foreign domains on the local ISP DNS (zero DNS/sanction leak!).
+        val needXrayDns = settings.enableLocalDns || settings.enableFakeDns || settings.enableDohShield || settings.bypassIran
+        val cleanDomesticIp = settings.domesticDns.trim()
+            .removePrefix("https://").removePrefix("udp://").removePrefix("tcp://")
+            .substringBefore("/").substringBefore(":")
+            .takeIf { it.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) }
+            ?: "178.22.122.100"
 
-        if (settings.enableLocalDns || settings.enableFakeDns || settings.enableDohShield) {
+        if (needXrayDns) {
             root.put("dns", JSONObject().apply {
+                put("tag", "dns-internal")
                 val servers = JSONArray()
                 if (settings.enableFakeDns) {
                     servers.put("fakedns")
                 }
-                if (settings.bypassIran && settings.domesticDns.isNotBlank()) {
+                val rawRemote = settings.remoteDns.trim().ifBlank { "https://8.8.8.8/dns-query" }
+                val rawRemoteHost = rawRemote
+                    .removePrefix("https://").removePrefix("tcp://").removePrefix("udp://")
+                    .substringBefore("/").substringBefore(":")
+                // Avoid 1.1.1.1 inside Cloudflare Worker proxies (CF blocks self-loop to 1.1.1.1); use 8.8.8.8 via proxy
+                val safeRemoteHost = if (rawRemoteHost == "1.1.1.1" || rawRemoteHost == "1.0.0.1" || rawRemoteHost.isBlank()) "8.8.8.8" else rawRemoteHost
+                val remoteAddr = if (settings.enableDohShield) "https://$safeRemoteHost/dns-query" else "tcp://$safeRemoteHost"
+                servers.put(remoteAddr)
+                servers.put("tcp://8.8.4.4")
+
+                if (settings.bypassIran) {
                     servers.put(JSONObject().apply {
-                        put("address", settings.domesticDns.trim())
+                        put("address", cleanDomesticIp)
                         put("domains", JSONArray().apply {
                             if (hasGeoSite) put("geosite:category-ir")
                             put("domain:ir")
                         })
+                        if (hasGeoIp) {
+                            put("expectIPs", JSONArray().apply { put("geoip:ir") })
+                        }
                     })
                 }
-                val rawRemote = settings.remoteDns.trim().ifBlank { "https://1.1.1.1/dns-query" }
-                val remoteAddr = if (settings.enableDohShield) {
-                    if (rawRemote.startsWith("https://", true)) rawRemote else "https://1.1.1.1/dns-query"
-                } else {
-                    rawRemote.removePrefix("https://").substringBefore("/").ifBlank { "1.1.1.1" }
-                }
-                servers.put(remoteAddr)
-                servers.put("8.8.8.8")
                 put("servers", servers)
                 put(
                     "queryStrategy",
@@ -129,10 +149,21 @@ object XrayConfigGenerator {
                         else -> "UseIPv4"
                     }
                 )
+                put("disableFallbackIfMatch", true)
             })
         }
 
-        // 3. Inbounds (SOCKS5 + HTTP for Windows System Proxy)
+        // 3. Inbounds (SOCKS5 + HTTP — BOTH with Sniffing enabled so domain routing & anti-leak work identically!)
+        val sniffingObj = JSONObject().apply {
+            put("enabled", true)
+            put("destOverride", JSONArray().apply {
+                put("http")
+                put("tls")
+                put("quic")
+                if (settings.enableFakeDns) put("fakedns")
+            })
+            put("routeOnly", !settings.enableFakeDns)
+        }
         val inbounds = JSONArray()
         inbounds.put(JSONObject().apply {
             put("tag", "socks-in")
@@ -143,18 +174,7 @@ object XrayConfigGenerator {
                 put("auth", "noauth")
                 put("udp", true)
             })
-            if (settings.enableSniffing || settings.enableFakeDns) {
-                put("sniffing", JSONObject().apply {
-                    put("enabled", true)
-                    put("destOverride", JSONArray().apply {
-                        put("http")
-                        put("tls")
-                        put("quic")
-                        if (settings.enableFakeDns) put("fakedns")
-                    })
-                    put("routeOnly", !settings.enableFakeDns)
-                })
-            }
+            put("sniffing", sniffingObj)
         })
         inbounds.put(JSONObject().apply {
             put("tag", "http-in")
@@ -164,6 +184,7 @@ object XrayConfigGenerator {
             put("settings", JSONObject().apply {
                 put("allowTransparent", false)
             })
+            put("sniffing", JSONObject(sniffingObj.toString()))
         })
         root.put("inbounds", inbounds)
 
@@ -220,8 +241,24 @@ object XrayConfigGenerator {
         })
         root.put("outbounds", outbounds)
 
-        // 5. Routing (Custom Direct / Proxy / Block Rules have highest priority)
+        // 5. Routing (Zero-Leak DNS + Custom Direct / Proxy / Block Rules)
         val rules = JSONArray()
+        if (needXrayDns) {
+            // Ensure Xray's own remote DNS traffic ALWAYS exits through the encrypted proxy tunnel (never local ISP!)
+            if (settings.bypassIran) {
+                rules.put(JSONObject().apply {
+                    put("type", "field")
+                    put("inboundTag", JSONArray().apply { put("dns-internal") })
+                    put("ip", JSONArray().apply { put(cleanDomesticIp) })
+                    put("outboundTag", "direct")
+                })
+            }
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("inboundTag", JSONArray().apply { put("dns-internal") })
+                put("outboundTag", "proxy")
+            })
+        }
         appendCustomXrayRules(rules, settings.customBlockRules, "block")
         appendCustomXrayRules(rules, settings.customDirectRules, "direct")
         appendCustomXrayRules(rules, settings.customProxyRules, "proxy")
@@ -272,8 +309,12 @@ object XrayConfigGenerator {
             }
         }
 
+        // CRITICAL ANTI-LEAK: Use "AsIs" whenever no local IP-based GeoIP routing is required!
+        // In "AsIs" mode, Xray forwards raw domain names straight inside the encrypted tunnel to the remote server,
+        // eliminating 100% of local ISP DNS leaks and preventing poisoned 10.10.34.x IPs from matching geoip:private -> direct!
+        val needsIpResolutionForRouting = (settings.bypassIran && hasGeoIp) || hasCustomIpRules
         root.put("routing", JSONObject().apply {
-            put("domainStrategy", "IPIfNonMatch")
+            put("domainStrategy", if (needsIpResolutionForRouting) "IPIfNonMatch" else "AsIs")
             put("rules", rules)
         })
 

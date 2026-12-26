@@ -4,6 +4,9 @@ import com.keepconnect.pro.model.ThemeMode
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
+import com.sun.jna.Structure
+import com.sun.jna.Union
+import com.sun.jna.WString
 import com.sun.jna.platform.win32.Advapi32Util
 import com.sun.jna.platform.win32.Shell32
 import com.sun.jna.platform.win32.WinDef
@@ -29,12 +32,42 @@ private interface WinInetLib : StdCallLibrary {
     companion object {
         const val INTERNET_OPTION_SETTINGS_CHANGED = 39
         const val INTERNET_OPTION_REFRESH = 37
+        const val INTERNET_OPTION_PER_CONNECTION_OPTION = 75
+
+        const val INTERNET_PER_CONN_FLAGS = 1
+        const val INTERNET_PER_CONN_PROXY_SERVER = 2
+        const val INTERNET_PER_CONN_PROXY_BYPASS = 3
+
+        const val PROXY_TYPE_DIRECT = 0x00000001
+        const val PROXY_TYPE_PROXY = 0x00000002
+
         val INSTANCE: WinInetLib? by lazy {
             runCatching {
                 Native.load("wininet", WinInetLib::class.java, W32APIOptions.DEFAULT_OPTIONS)
             }.getOrNull()
         }
     }
+}
+
+@Structure.FieldOrder("dwValue", "pszValue")
+private class InternetPerConnOptionValue : Union() {
+    @JvmField var dwValue: Int = 0
+    @JvmField var pszValue: WString? = null
+}
+
+@Structure.FieldOrder("dwOption", "value")
+private class InternetPerConnOptionW : Structure() {
+    @JvmField var dwOption: Int = 0
+    @JvmField var value: InternetPerConnOptionValue = InternetPerConnOptionValue()
+}
+
+@Structure.FieldOrder("dwSize", "pszConnection", "dwOptionCount", "dwOptionError", "pOptions")
+private class InternetPerConnOptionListW : Structure() {
+    @JvmField var dwSize: Int = 0
+    @JvmField var pszConnection: WString? = null
+    @JvmField var dwOptionCount: Int = 0
+    @JvmField var dwOptionError: Int = 0
+    @JvmField var pOptions: Pointer? = null
 }
 
 private interface Shell32AdminExt : StdCallLibrary {
@@ -240,6 +273,12 @@ object WindowsSystemIntegration {
                 "ProxyOverride",
                 bypassStr
             )
+            // Clear any conflicting PAC/AutoConfigURL so browsers cannot bypass System Proxy
+            if (Advapi32Util.registryValueExists(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "AutoConfigURL")) {
+                runCatching { Advapi32Util.registryDeleteValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "AutoConfigURL") }
+            }
+            // Apply atomically via official Win32 INTERNET_OPTION_PER_CONNECTION_OPTION (updates DefaultConnectionSettings for Chrome/Edge/UWP!)
+            applyWinInetPerConnectionProxy(enabled = true, proxyServer = proxyServerValue, proxyBypass = bypassStr)
             notifyWinInetChanged()
             AppLogger.success("WinProxy", "Windows System Proxy enabled -> $proxyServerValue (Bypass IR: $bypassIran)")
             true
@@ -264,15 +303,19 @@ object WindowsSystemIntegration {
                         Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 1)
                         Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyServer", prevServer)
                         Advapi32Util.registrySetStringValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyOverride", prevOverride)
+                        applyWinInetPerConnectionProxy(enabled = true, proxyServer = prevServer, proxyBypass = prevOverride)
                     } else {
                         Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 0)
+                        applyWinInetPerConnectionProxy(enabled = false, proxyServer = "", proxyBypass = "")
                     }
                 } else {
                     Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 0)
+                    applyWinInetPerConnectionProxy(enabled = false, proxyServer = "", proxyBypass = "")
                 }
                 runCatching { guardFile.delete() }
             } else {
                 Advapi32Util.registrySetIntValue(WinReg.HKEY_CURRENT_USER, INTERNET_SETTINGS_KEY, "ProxyEnable", 0)
+                applyWinInetPerConnectionProxy(enabled = false, proxyServer = "", proxyBypass = "")
             }
             notifyWinInetChanged()
             AppLogger.info("WinProxy", "Windows System Proxy disabled cleanly")
@@ -338,6 +381,56 @@ object WindowsSystemIntegration {
             guardFile.writeText(json.toString(2), Charsets.UTF_8)
         } catch (_: Throwable) {
         }
+    }
+
+    /**
+     * Atomically applies Windows System Proxy via official WinINet `INTERNET_OPTION_PER_CONNECTION_OPTION (75)`.
+     * Updates both Registry values AND `Connections\DefaultConnectionSettings` binary blob (identical to native Win32 proxy setters)
+     * so Chrome, Edge, Electron, WinHTTP, and UWP apps immediately route all requests without stale cache leaks.
+     */
+    private fun applyWinInetPerConnectionProxy(enabled: Boolean, proxyServer: String, proxyBypass: String): Boolean {
+        return runCatching {
+            val lib = WinInetLib.INSTANCE ?: return@runCatching false
+            val optCount = if (enabled) 3 else 1
+            val firstOpt = InternetPerConnOptionW()
+            val opts = firstOpt.toArray(optCount) as Array<InternetPerConnOptionW>
+
+            opts[0].dwOption = WinInetLib.INTERNET_PER_CONN_FLAGS
+            opts[0].value.setType(Int::class.javaPrimitiveType)
+            opts[0].value.dwValue = if (enabled) {
+                WinInetLib.PROXY_TYPE_DIRECT or WinInetLib.PROXY_TYPE_PROXY
+            } else {
+                WinInetLib.PROXY_TYPE_DIRECT
+            }
+            opts[0].write()
+
+            if (enabled) {
+                opts[1].dwOption = WinInetLib.INTERNET_PER_CONN_PROXY_SERVER
+                opts[1].value.setType(WString::class.java)
+                opts[1].value.pszValue = WString(proxyServer)
+                opts[1].write()
+
+                opts[2].dwOption = WinInetLib.INTERNET_PER_CONN_PROXY_BYPASS
+                opts[2].value.setType(WString::class.java)
+                opts[2].value.pszValue = WString(proxyBypass)
+                opts[2].write()
+            }
+
+            val list = InternetPerConnOptionListW()
+            list.dwSize = list.size()
+            list.pszConnection = null // LAN / default connection
+            list.dwOptionCount = optCount
+            list.dwOptionError = 0
+            list.pOptions = opts[0].pointer
+            list.write()
+
+            lib.InternetSetOptionW(
+                null,
+                WinInetLib.INTERNET_OPTION_PER_CONNECTION_OPTION,
+                list.pointer,
+                list.size()
+            )
+        }.getOrDefault(false)
     }
 
     private fun notifyWinInetChanged() {
@@ -586,8 +679,8 @@ object WindowsSystemIntegration {
                 runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}LAN", "dir=out", "action=allow", "remoteip=192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,169.254.0.0/16", "profile=any")
             }
 
-            // 3. Allow VPN tunnel virtual subnets (Wintun / Sing-box / OpenVPN)
-            runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}TUN", "dir=out", "action=allow", "localip=172.19.0.0/16,172.16.0.0/16,10.8.0.0/16", "profile=any")
+            // 3. Allow VPN tunnel virtual subnets (Wintun IPv4+IPv6 / Sing-box / OpenVPN)
+            runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}TUN", "dir=out", "action=allow", "localip=172.19.0.0/16,172.16.0.0/16,10.8.0.0/16,fdfe:dcba:9876::/64", "profile=any")
 
             // 4. Allow active VPN server IPs (strictly validated IPv4 & IPv6 literals — zero injection surface)
             val validIps = allowedServerIps

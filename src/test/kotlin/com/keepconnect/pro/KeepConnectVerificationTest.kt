@@ -1195,6 +1195,92 @@ class KeepConnectVerificationTest {
         println("CANVA 3D APP ICON VERIFIED => PNG=${iconImg.width}x${iconImg.height}, ICO=${icoBytes.size}B")
     }
 
+    @Test
+    fun testV2rayNTwoCoreTunArchitectureAndZeroLeakSystemProxy() {
+        // 1. Verify Xray preserves post-quantum VLESS encryption (mlkem768x25519plus) verbatim
+        val vlessMlkem = "vless://9a535cca-5e2c-4618-a31c-34a25ad9b129@ceanip10california.justwellplay.com:2087?type=httpupgrade&encryption=mlkem768x25519plus.random.0rtt.TEST&path=%2Fws&host=ceanip10california.justwellplay.com&security=tls&fp=chrome&sni=ceanip10california.justwellplay.com#MLKEM-Test"
+        val mlkemJson = XrayConfigGenerator.generate(vlessMlkem, AppSettingsState(bypassIran = false))
+        assertTrue(mlkemJson.contains("mlkem768x25519plus.random.0rtt.TEST"), "Xray must preserve VLESS post-quantum encryption")
+
+        // 2. Verify Xray System Proxy config with bypassIran=false uses domainStrategy="AsIs" + sniffing on BOTH socks-in & http-in
+        val vlessStd = "vless://9a535cca-5e2c-4618-a31c-34a25ad9b129@ceanip10california.justwellplay.com:2087?type=httpupgrade&encryption=none&path=%2Fws&host=ceanip10california.justwellplay.com&security=tls&fp=chrome&sni=ceanip10california.justwellplay.com#Std-Test"
+        val noLeakSettings = AppSettingsState(
+            bypassIran = false,
+            enableLocalDns = false,
+            enableFakeDns = false,
+            enableDohShield = false,
+            enableSniffing = false
+        )
+        val xrayJsonAsIs = XrayConfigGenerator.generate(vlessStd, noLeakSettings)
+        val xObj = org.json.JSONObject(xrayJsonAsIs)
+        assertEquals("AsIs", xObj.getJSONObject("routing").getString("domainStrategy"), "Must use AsIs when bypassIran=false so Xray NEVER leaks DNS to local ISP")
+        assertFalse(xObj.has("dns"), "No local ISP DNS block needed in pure AsIs mode")
+        val inbounds = xObj.getJSONArray("inbounds")
+        assertTrue(inbounds.getJSONObject(0).getJSONObject("sniffing").getBoolean("enabled"), "socks-in sniffing must be enabled")
+        assertTrue(inbounds.getJSONObject(1).getJSONObject("sniffing").getBoolean("enabled"), "http-in sniffing must be enabled")
+
+        // 3. Verify Xray config with bypassIran=true forces dns-internal remote queries through proxy outbound
+        val bypassSettings = AppSettingsState(bypassIran = true, enableLocalDns = true, enableDohShield = true)
+        val xrayJsonBypass = XrayConfigGenerator.generate(vlessStd, bypassSettings)
+        assertTrue(xrayJsonBypass.contains("\"tag\": \"dns-internal\""))
+        assertTrue(xrayJsonBypass.contains("https://8.8.8.8/dns-query"), "Remote DoH should use 8.8.8.8 (avoiding CF Worker 1.1.1.1 loop)")
+
+        // 4. Run real installed xray.exe -test on BOTH AsIs and Bypass-DNS configs
+        val xrayExe = com.keepconnect.pro.engine.WindowsNativeCoreManager.getXrayExe()
+        if (xrayExe.isFile) {
+            for ((label, cfgJson) in listOf("AsIs" to xrayJsonAsIs, "BypassDNS" to xrayJsonBypass)) {
+                val tmpXray = java.io.File(com.keepconnect.pro.platform.AppPaths.configsDir, "test_verify_xray_$label.json")
+                try {
+                    tmpXray.writeText(cfgJson, Charsets.UTF_8)
+                    val p = ProcessBuilder(xrayExe.absolutePath, "run", "-test", "-c", tmpXray.absolutePath)
+                        .redirectErrorStream(true).start()
+                    val out = p.inputStream.bufferedReader().readText()
+                    assertEquals(0, p.waitFor(), "Real xray.exe -test ($label) failed:\n$out")
+                    println("REAL XRAY -TEST ($label) PASSED => exit=0")
+                } finally {
+                    runCatching { tmpXray.delete() }
+                }
+            }
+        }
+
+        // 4. Verify Two-Core Sing-box Wintun TUN Sidecar (anti-loop process_name BEFORE hijack-dns, strict_route=true, stack=gvisor)
+        val sidecarJson = SingBoxConfigGenerator.generateTunSidecarToSocks(
+            socksPort = 10808,
+            settings = AppSettingsState(bypassIran = false, enableIpv6 = true, preferIpv6 = false),
+            serverHostOrIp = "ceanip10california.justwellplay.com"
+        )
+        val sbObj = org.json.JSONObject(sidecarJson)
+        val tunIn = sbObj.getJSONArray("inbounds").getJSONObject(0)
+        assertEquals("tun", tunIn.getString("type"))
+        assertEquals("gvisor", tunIn.getString("stack"))
+        assertTrue(tunIn.getBoolean("strict_route"), "strict_route must be true to eliminate Windows DNS/IPv6 leaks")
+        val proxyOut = sbObj.getJSONArray("outbounds").getJSONObject(0)
+        assertEquals("socks", proxyOut.getString("type"))
+        assertEquals("127.0.0.1", proxyOut.getString("server"))
+        assertEquals(10808, proxyOut.getInt("server_port"))
+
+        val rules = sbObj.getJSONObject("route").getJSONArray("rules")
+        val procRuleIdx = (0 until rules.length()).first { rules.getJSONObject(it).has("process_name") }
+        val hijackIdx = (0 until rules.length()).first { rules.getJSONObject(it).optString("action") == "hijack-dns" }
+        assertTrue(procRuleIdx < hijackIdx, "Anti-loop process_name bypass MUST precede hijack-dns!")
+
+        // 5. Validate sidecar JSON with real installed sing-box.exe check
+        val sbExe = com.keepconnect.pro.engine.WindowsNativeCoreManager.getSingBoxExe()
+        if (sbExe.isFile) {
+            val tmpSb = java.io.File(com.keepconnect.pro.platform.AppPaths.configsDir, "test_verify_tun_sidecar.json")
+            try {
+                tmpSb.writeText(sidecarJson, Charsets.UTF_8)
+                val p = ProcessBuilder(sbExe.absolutePath, "check", "-c", tmpSb.absolutePath)
+                    .redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText()
+                assertEquals(0, p.waitFor(), "Real sing-box.exe check failed for TUN sidecar:\n$out")
+                println("REAL SING-BOX CHECK PASSED FOR V2RAYN TUN SIDECAR => exit=0")
+            } finally {
+                runCatching { tmpSb.delete() }
+            }
+        }
+    }
+
     private fun buildSyntheticTlsClientHello(sni: String): ByteArray {
         val sniBytes = sni.toByteArray(Charsets.US_ASCII)
         val extData = ByteArrayOutputStream().apply {

@@ -561,17 +561,9 @@ object TunnelOrchestrator {
             val ok = OperaFreeVpnEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
             if (!ok) return false to "Opera VPN gateway handshake failed"
             if (settings.connectionMode == ConnectionMode.TUN_VPN) {
-                val sbExe = WindowsNativeCoreManager.getSingBoxExe()
-                if (sbExe.isFile) {
-                    val tunRes = startSingBoxProcess(
-                        sbExe = sbExe,
-                        rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#OperaVPN-TUN",
-                        settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
-                        forceTun = true,
-                        asWrapper = true
-                    )
-                    if (tunRes.first) return true to "OPERA-FREE + TUN"
-                }
+                val tunRes = attachTunSidecarToLocalSocks(settings.localSocksPort, settings, parsed.server, seq)
+                if (!tunRes.first) return false to tunRes.second
+                return true to "OPERA-FREE + TUN"
             }
             return true to "OPERA-FREE"
         }
@@ -579,17 +571,9 @@ object TunnelOrchestrator {
             val res = FirefoxVpnEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
             if (!res.first) return res
             if (settings.connectionMode == ConnectionMode.TUN_VPN) {
-                val sbExe = WindowsNativeCoreManager.getSingBoxExe()
-                if (sbExe.isFile) {
-                    val tunRes = startSingBoxProcess(
-                        sbExe = sbExe,
-                        rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#FirefoxVPN-TUN",
-                        settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
-                        forceTun = true,
-                        asWrapper = true
-                    )
-                    if (tunRes.first) return true to "${res.second} + TUN"
-                }
+                val tunRes = attachTunSidecarToLocalSocks(settings.localSocksPort, settings, parsed.server, seq)
+                if (!tunRes.first) return false to tunRes.second
+                return true to "${res.second} + TUN"
             }
             return res
         }
@@ -597,17 +581,9 @@ object TunnelOrchestrator {
             val ok = SshTunnelEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
             if (!ok) return false to "SSH authentication or connection failed"
             if (settings.connectionMode == ConnectionMode.TUN_VPN) {
-                val sbExe = WindowsNativeCoreManager.getSingBoxExe()
-                if (sbExe.isFile) {
-                    val tunRes = startSingBoxProcess(
-                        sbExe = sbExe,
-                        rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#SSH-TUN",
-                        settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
-                        forceTun = true,
-                        asWrapper = true
-                    )
-                    if (tunRes.first) return true to "SSH-JSCH + TUN"
-                }
+                val tunRes = attachTunSidecarToLocalSocks(settings.localSocksPort, settings, parsed.server, seq)
+                if (!tunRes.first) return false to tunRes.second
+                return true to "SSH-JSCH + TUN"
             }
             return true to "SSH-JSCH"
         }
@@ -617,17 +593,9 @@ object TunnelOrchestrator {
             val ok = DpiBypassEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
             if (!ok) return false to "Could not bind Anti-DPI local ports"
             if (settings.connectionMode == ConnectionMode.TUN_VPN) {
-                val sbExe = WindowsNativeCoreManager.getSingBoxExe()
-                if (sbExe.isFile) {
-                    val tunRes = startSingBoxProcess(
-                        sbExe = sbExe,
-                        rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#Serverless-TUN",
-                        settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
-                        forceTun = true,
-                        asWrapper = true
-                    )
-                    if (tunRes.first) return true to "ANTI-DPI-JVM + TUN"
-                }
+                val tunRes = attachTunSidecarToLocalSocks(settings.localSocksPort, settings, parsed.server, seq)
+                if (!tunRes.first) return false to tunRes.second
+                return true to "ANTI-DPI-JVM + TUN"
             }
             return true to "ANTI-DPI-JVM"
         }
@@ -680,16 +648,9 @@ object TunnelOrchestrator {
             if (bridge.start()) nativeHttpBridge = bridge
 
             if (settings.connectionMode == ConnectionMode.TUN_VPN) {
-                val sbExe = WindowsNativeCoreManager.getSingBoxExe()
-                if (sbExe.isFile) {
-                    val tunRes = startSingBoxProcess(
-                        sbExe = sbExe,
-                        rawConfig = "socks://127.0.0.1:$socksPort#$engineLabel-TUN",
-                        settings = settings.copy(localSocksPort = socksPort + 10, localHttpPort = settings.localHttpPort + 10),
-                        forceTun = true
-                    )
-                    if (tunRes.first) return true to "$engineLabel + TUN"
-                }
+                val tunRes = attachTunSidecarToLocalSocks(socksPort, settings, parsed.server, seq)
+                if (!tunRes.first) return false to tunRes.second
+                return true to "$engineLabel + TUN"
             }
             return true to engineLabel
         }
@@ -716,18 +677,11 @@ object TunnelOrchestrator {
                 )
                 if (bridge.start()) nativeHttpBridge = bridge
 
-                // If user selected Full Windows TUN mode, wrap Aether's SOCKS5 port inside Sing-box TUN!
+                // If user selected Full Windows TUN mode, wrap Aether's SOCKS5 port inside thin Wintun TUN sidecar!
                 if (settings.connectionMode == ConnectionMode.TUN_VPN) {
-                    val sbExe = WindowsNativeCoreManager.getSingBoxExe()
-                    if (sbExe.isFile) {
-                        val tunRes = startSingBoxProcess(
-                            sbExe = sbExe,
-                            rawConfig = "socks://127.0.0.1:$socksPort#Aether-TUN",
-                            settings = settings.copy(localSocksPort = socksPort + 10, localHttpPort = settings.localHttpPort + 10),
-                            forceTun = true
-                        )
-                        if (tunRes.first) return true to "$engineLabel + TUN"
-                    }
+                    val tunRes = attachTunSidecarToLocalSocks(socksPort, settings, parsed.server, seq)
+                    if (!tunRes.first) return false to tunRes.second
+                    return true to "$engineLabel + TUN"
                 }
                 return true to engineLabel
             }
@@ -744,44 +698,17 @@ object TunnelOrchestrator {
             return startWarpPlusProcess(warpExe, parsed, settings)
         }
 
-        // 3. Decide between Sing-box and Xray-core
-        val isXrayOnlyTransport = parsed.networkType.lowercase() in setOf("xhttp", "splithttp", "kcp", "mkcp")
-        if (settings.connectionMode == ConnectionMode.TUN_VPN && isXrayOnlyTransport) {
-            // Xray-only transports (xhttp/splithttp/kcp) in Full TUN mode: run Xray locally + wrap in Sing-box Wintun TUN!
-            var xrayExe = WindowsNativeCoreManager.getXrayExe()
-            if (!xrayExe.isFile) {
-                updateConnectingMessage(seq, "Downloading Xray-core Windows x64...")
-                WindowsNativeCoreManager.installOrUpdateCore("xray", 0)
-                xrayExe = WindowsNativeCoreManager.getXrayExe()
-            }
-            if (!xrayExe.isFile) return false to "Xray-core not installed"
-            val xrayRes = startXrayProcess(xrayExe, rawConfig, settings)
-            if (!xrayRes.first) return xrayRes
-            var sbExe = WindowsNativeCoreManager.getSingBoxExe()
-            if (!sbExe.isFile) {
-                updateConnectingMessage(seq, "Downloading Sing-box Windows x64 TUN core...")
-                WindowsNativeCoreManager.installOrUpdateCore("singbox", 0)
-                sbExe = WindowsNativeCoreManager.getSingBoxExe()
-            }
-            if (sbExe.isFile) {
-                val tunRes = startSingBoxProcess(
-                    sbExe = sbExe,
-                    rawConfig = "socks://127.0.0.1:${settings.localSocksPort}#Xray-TUN",
-                    settings = settings.copy(localSocksPort = settings.localSocksPort + 10, localHttpPort = settings.localHttpPort + 10),
-                    forceTun = true,
-                    asWrapper = true
-                )
-                if (tunRes.first) return true to "${xrayRes.second} + TUN"
-            }
-            return xrayRes
-        }
-
-        val useSingBox = settings.connectionMode == ConnectionMode.TUN_VPN ||
-            settings.coreEngineChoice == CoreEngineChoice.SING_BOX ||
+        // 3. Two-Core Desktop TUN Architecture:
+        // Keep Xray-core as the PRIMARY protocol engine for VLESS (including mlkem768x25519plus encryption, XHTTP, HTTPUpgrade,
+        // Reality, Fragment, Mux, FinalMask, ECH), VMess, Trojan, Shadowsocks, WireGuard/AmneziaWG — even in Full TUN mode!
+        // Sing-box is used as the primary engine ONLY for Sing-box-native protocols (Hysteria2, TUIC v5, ShadowTLS),
+        // raw Sing-box JSON configs, or when the user explicitly selects SING_BOX core.
+        // In Full TUN mode with Xray-core, a lightweight Sing-box Wintun TUN sidecar bridges Windows OS -> Xray 127.0.0.1:socksPort!
+        val useSingBoxAsPrimary = settings.coreEngineChoice == CoreEngineChoice.SING_BOX ||
             SingBoxConfigGenerator.isRawSingBoxJson(rawConfig) ||
             (settings.coreEngineChoice == CoreEngineChoice.AUTO && SingBoxConfigGenerator.shouldPreferSingBox(parsed))
 
-        if (useSingBox) {
+        if (useSingBoxAsPrimary) {
             var sbExe = WindowsNativeCoreManager.getSingBoxExe()
             if (!sbExe.isFile) {
                 updateConnectingMessage(seq, "Downloading Sing-box Windows x64 core...")
@@ -789,7 +716,7 @@ object TunnelOrchestrator {
                 sbExe = WindowsNativeCoreManager.getSingBoxExe()
             }
             if (!sbExe.isFile) {
-                return false to "Sing-box core not installed (download in Cores tab)"
+                return false to "Sing-box core not installed (download in Check for Update tab)"
             }
             return startSingBoxProcess(sbExe, rawConfig, settings)
         } else {
@@ -800,9 +727,75 @@ object TunnelOrchestrator {
                 xrayExe = WindowsNativeCoreManager.getXrayExe()
             }
             if (!xrayExe.isFile) {
-                return false to "Xray-core not installed (download in Cores tab)"
+                return false to "Xray-core not installed (download in Check for Update tab)"
             }
-            return startXrayProcess(xrayExe, rawConfig, settings)
+            val xrayRes = startXrayProcess(xrayExe, rawConfig, settings)
+            if (!xrayRes.first) return xrayRes
+
+            if (settings.connectionMode == ConnectionMode.TUN_VPN) {
+                updateConnectingMessage(seq, "Opening Windows Wintun TUN bridge -> Xray-core...")
+                val tunRes = attachTunSidecarToLocalSocks(settings.localSocksPort, settings, parsed.server, seq)
+                if (!tunRes.first) {
+                    stopAllEnginesInternal(disableWinProxy = true, flushDns = false)
+                    return false to tunRes.second
+                }
+                return true to "${xrayRes.second} + TUN"
+            }
+            return xrayRes
+        }
+    }
+
+    /**
+     * Launches the lightweight Sing-box Wintun TUN sidecar bridging all Windows OS traffic -> local core SOCKS5 port
+     * (with anti-loop `process_name` bypass & zero-leak `strict_route: true` + `gvisor` stack).
+     */
+    private suspend fun attachTunSidecarToLocalSocks(
+        socksPort: Int,
+        settings: AppSettingsState,
+        serverHostOrIp: String,
+        seq: Long,
+        gameProcessNames: List<String> = emptyList()
+    ): Pair<Boolean, String> {
+        var sbExe = WindowsNativeCoreManager.getSingBoxExe()
+        if (!sbExe.isFile) {
+            updateConnectingMessage(seq, "Downloading Wintun TUN bridge core...")
+            WindowsNativeCoreManager.installOrUpdateCore("singbox", 0)
+            sbExe = WindowsNativeCoreManager.getSingBoxExe()
+        }
+        if (!sbExe.isFile) {
+            return false to "TUN bridge core missing (install Sing-box in Check for Update tab)"
+        }
+        return try {
+            val json = SingBoxConfigGenerator.generateTunSidecarToSocks(
+                socksPort = socksPort,
+                settings = settings,
+                serverHostOrIp = serverHostOrIp,
+                gameProcessNames = gameProcessNames
+            )
+            val cfgFile = File(AppPaths.configsDir, "active_tun_sidecar.json")
+            cfgFile.writeText(json, Charsets.UTF_8)
+
+            val pb = ProcessBuilder(sbExe.absolutePath, "run", "-c", cfgFile.absolutePath)
+            pb.directory(AppPaths.singBoxDir)
+            pb.redirectErrorStream(true)
+            val proc = pb.start()
+            tunWrapperProcess = proc
+            attachProcessLogPipe(proc, "TUN-Bridge")
+
+            // Verify Wintun interface opens cleanly and process stays alive (no fatal schema/driver error)
+            val startMs = System.currentTimeMillis()
+            while (System.currentTimeMillis() - startMs < 1400L) {
+                if (!proc.isAlive) {
+                    tunWrapperProcess = null
+                    return false to "Wintun TUN bridge failed to start (ensure Administrator rights & check DogLog)"
+                }
+                delay(180)
+            }
+            AppLogger.success("TUN-Bridge", "Wintun TUN active -> forwarding OS traffic into 127.0.0.1:$socksPort")
+            true to "TUN-BRIDGE"
+        } catch (e: Throwable) {
+            tunWrapperProcess = null
+            false to "TUN bridge launch error: ${e.message}"
         }
     }
 
@@ -1035,9 +1028,11 @@ object TunnelOrchestrator {
                     downloadHistoryBps = newDownHist
                 )
 
-                // Health watchdog for native process
+                // Health watchdog for primary native process & TUN sidecar
                 val proc = nativeProcess
-                if (proc != null && !proc.isAlive) {
+                val tunProc = tunWrapperProcess
+                val anyDead = (proc != null && !proc.isAlive) || (tunProc != null && !tunProc.isAlive)
+                if (anyDead) {
                     consecutiveDeadTicks++
                     if (consecutiveDeadTicks >= 2) {
                         AppLogger.warn("Watchdog", "Core process exited unexpectedly!")

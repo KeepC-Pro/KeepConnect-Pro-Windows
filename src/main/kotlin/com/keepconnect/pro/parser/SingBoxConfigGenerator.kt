@@ -28,6 +28,265 @@ object SingBoxConfigGenerator {
         return p in setOf("hysteria2", "hy2", "tuic", "tuicv5", "shadowtls")
     }
 
+    private val CORE_BYPASS_PROCESS_NAMES = listOf(
+        "xray.exe",
+        "v2ray.exe",
+        "sing-box.exe",
+        "aether.exe",
+        "warp-plus.exe",
+        "sni-spoofing.exe",
+        "openvpn.exe",
+        "stormdns.exe",
+        "masterdns.exe",
+        "vaydns.exe",
+        "slipstream.exe",
+        "dnstt.exe",
+        "KeepConnectPro.exe",
+        "javaw.exe",
+        "java.exe"
+    )
+
+    /**
+     * Two-Core Wintun TUN Sidecar Generator (identical to modern Windows desktop TUN architecture):
+     * Keeps Xray-core (or Aether / FirefoxVPN / OperaVPN / DNS Tunnel) as the primary proxy core on 127.0.0.1:socksPort
+     * so 100% of Xray features (VLESS mlkem768x25519plus encryption, XHTTP, HTTPUpgrade, Reality, Fragment, Mux, FinalMask)
+     * work natively, while Sing-box acts purely as a high-speed Wintun TUN -> local SOCKS5 bridge with:
+     * - `process_name` anti-loop bypass BEFORE `hijack-dns` (prevents Xray's own traffic from looping back into TUN!)
+     * - `strict_route: true` + `stack: "gvisor"` (eliminates Windows OS DNS/IPv6 leaks & TCP stack stalls)
+     * - Encrypted TCP DNS (8.8.8.8) or FakeIP routed through the local SOCKS5 tunnel (zero ISP DNS leak!)
+     */
+    fun generateTunSidecarToSocks(
+        socksPort: Int,
+        settings: AppSettingsState,
+        serverHostOrIp: String = "",
+        gameProcessNames: List<String> = emptyList()
+    ): String {
+        val root = JSONObject()
+        val isGameSplitMode = gameProcessNames.isNotEmpty()
+        val domesticIp = settings.domesticDns.trim()
+            .removePrefix("https://").removePrefix("udp://").removePrefix("tcp://")
+            .substringBefore("/").substringBefore(":")
+            .takeIf { it.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) }
+            ?: "178.22.122.100"
+
+        val rawRemoteHost = settings.remoteDns.trim()
+            .removePrefix("https://").removePrefix("udp://").removePrefix("tcp://")
+            .substringBefore("/").substringBefore(":")
+            .ifBlank { "8.8.8.8" }
+        val effectiveRemoteDns = if (rawRemoteHost == "1.1.1.1" || rawRemoteHost == "1.0.0.1") "8.8.8.8" else rawRemoteHost
+
+        root.put("log", JSONObject().apply {
+            put("level", "warn")
+            put("timestamp", true)
+        })
+
+        // 1. Zero-Leak TUN DNS (All foreign DNS goes via TCP through the local Xray SOCKS5 tunnel -> remote server!)
+        root.put("dns", JSONObject().apply {
+            val servers = JSONArray()
+            servers.put(JSONObject().apply {
+                put("tag", "dns-remote")
+                put("type", "tcp")
+                put("server", effectiveRemoteDns)
+                put("detour", "proxy")
+            })
+            servers.put(JSONObject().apply {
+                put("tag", "dns-direct")
+                put("type", "udp")
+                put("server", domesticIp)
+            })
+            if (settings.enableFakeDns && !isGameSplitMode) {
+                servers.put(JSONObject().apply {
+                    put("tag", "dns-fakeip")
+                    put("type", "fakeip")
+                    put("inet4_range", "198.18.0.0/15")
+                    if (settings.enableIpv6) put("inet6_range", "fc00::/18")
+                })
+            }
+            put("servers", servers)
+
+            val dnsRules = JSONArray()
+            val cleanSrv = serverHostOrIp.trim().removeSurrounding("[", "]")
+            val srvIsIp = cleanSrv.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")) || cleanSrv.contains(":")
+            if (cleanSrv.isNotBlank() && !srvIsIp && !cleanSrv.equals("auto", true)) {
+                dnsRules.put(JSONObject().apply {
+                    put("domain", JSONArray().apply { put(cleanSrv) })
+                    put("server", "dns-direct")
+                })
+            }
+            if (settings.bypassIran && !isGameSplitMode) {
+                dnsRules.put(JSONObject().apply {
+                    put("domain_suffix", JSONArray().apply { put(".ir"); put("ir") })
+                    put("server", "dns-direct")
+                })
+            }
+            if (settings.enableFakeDns && !isGameSplitMode) {
+                dnsRules.put(JSONObject().apply {
+                    put("query_type", JSONArray().apply {
+                        put("A")
+                        if (settings.enableIpv6) put("AAAA")
+                    })
+                    put("server", "dns-fakeip")
+                })
+            }
+            if (dnsRules.length() > 0) put("rules", dnsRules)
+            put("final", "dns-remote")
+            put(
+                "strategy",
+                when {
+                    settings.enableIpv6 && settings.preferIpv6 -> "prefer_ipv6"
+                    settings.enableIpv6 -> "prefer_ipv4"
+                    else -> "ipv4_only"
+                }
+            )
+        })
+
+        // 2. Wintun TUN Inbound ONLY (NO duplicate SOCKS/HTTP port bindings — zero port conflict with Xray!)
+        root.put("inbounds", JSONArray().apply {
+            put(JSONObject().apply {
+                put("type", "tun")
+                put("tag", "tun-in")
+                put("interface_name", if (isGameSplitMode) "KeepPing-TUN" else "KeepConnect-TUN")
+                put("address", JSONArray().apply {
+                    put("172.19.0.1/30")
+                    if (settings.enableIpv6 && !isGameSplitMode) put("fdfe:dcba:9876::1/126")
+                })
+                put("mtu", if (isGameSplitMode) 1360 else settings.mtuSize.coerceIn(1280, 9000))
+                put("auto_route", true)
+                put("strict_route", true)
+                put("endpoint_independent_nat", true)
+                put("stack", "gvisor")
+                put("route_exclude_address", JSONArray().apply {
+                    put("10.0.0.0/8")
+                    put("172.16.0.0/12")
+                    put("192.168.0.0/16")
+                    put("127.0.0.0/8")
+                    put("169.254.0.0/16")
+                })
+            })
+        })
+
+        // 3. Outbounds: Forward straight into the primary core's local SOCKS5 port
+        root.put("outbounds", JSONArray().apply {
+            put(JSONObject().apply {
+                put("type", "socks")
+                put("tag", "proxy")
+                put("server", "127.0.0.1")
+                put("server_port", socksPort)
+                put("version", "5")
+            })
+            put(JSONObject().apply {
+                put("type", "direct")
+                put("tag", "direct")
+            })
+        })
+
+        // 4. Routing Rules — Anti-loop process bypass MUST precede hijack-dns!
+        val rules = JSONArray()
+        rules.put(JSONObject().apply { put("action", "sniff") })
+        rules.put(JSONObject().apply {
+            put("process_name", JSONArray().apply { CORE_BYPASS_PROCESS_NAMES.forEach { put(it) } })
+            put("outbound", "direct")
+        })
+        rules.put(JSONObject().apply {
+            put("protocol", "dns")
+            put("action", "hijack-dns")
+        })
+        rules.put(JSONObject().apply {
+            put("port", 53)
+            put("action", "hijack-dns")
+        })
+        rules.put(JSONObject().apply {
+            put("ip_is_private", true)
+            put("outbound", "direct")
+        })
+
+        val cleanSrv = serverHostOrIp.trim().removeSurrounding("[", "]")
+        if (cleanSrv.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$"))) {
+            rules.put(JSONObject().apply {
+                put("ip_cidr", JSONArray().apply { put("$cleanSrv/32") })
+                put("outbound", "direct")
+            })
+        }
+
+        val ruleSets = JSONArray()
+        val hasGeoIpIrSrs = AppPaths.singBoxGeoIpIrSrs.isFile && AppPaths.singBoxGeoIpIrSrs.length() > 256L
+        val hasGeoSiteIrSrs = AppPaths.singBoxGeoSiteIrSrs.isFile && AppPaths.singBoxGeoSiteIrSrs.length() > 256L
+        val hasGeoSiteAdsSrs = AppPaths.singBoxGeoSiteAdsSrs.isFile && AppPaths.singBoxGeoSiteAdsSrs.length() > 256L
+
+        if (isGameSplitMode) {
+            rules.put(JSONObject().apply {
+                put("process_name", JSONArray().apply {
+                    gameProcessNames.distinct().forEach { put(it) }
+                })
+                put("outbound", "proxy")
+            })
+        } else {
+            if (settings.blockQuicUdp443) {
+                rules.put(JSONObject().apply {
+                    put("network", "udp")
+                    put("port", 443)
+                    put("action", "reject")
+                })
+            }
+            if (settings.blockAds && hasGeoSiteAdsSrs) {
+                ruleSets.put(JSONObject().apply {
+                    put("tag", "geosite-ads")
+                    put("type", "local")
+                    put("format", "binary")
+                    put("path", AppPaths.singBoxGeoSiteAdsSrs.absolutePath)
+                })
+                rules.put(JSONObject().apply {
+                    put("rule_set", JSONArray().apply { put("geosite-ads") })
+                    put("action", "reject")
+                })
+            }
+            appendCustomSingBoxRules(rules, settings.customBlockRules, action = "reject", outbound = null)
+            appendCustomSingBoxRules(rules, settings.customDirectRules, action = null, outbound = "direct")
+            appendCustomSingBoxRules(rules, settings.customProxyRules, action = null, outbound = "proxy")
+            if (settings.bypassIran) {
+                val irTags = JSONArray()
+                if (hasGeoIpIrSrs) {
+                    ruleSets.put(JSONObject().apply {
+                        put("tag", "geoip-ir")
+                        put("type", "local")
+                        put("format", "binary")
+                        put("path", AppPaths.singBoxGeoIpIrSrs.absolutePath)
+                    })
+                    irTags.put("geoip-ir")
+                }
+                if (hasGeoSiteIrSrs) {
+                    ruleSets.put(JSONObject().apply {
+                        put("tag", "geosite-ir")
+                        put("type", "local")
+                        put("format", "binary")
+                        put("path", AppPaths.singBoxGeoSiteIrSrs.absolutePath)
+                    })
+                    irTags.put("geosite-ir")
+                }
+                if (irTags.length() > 0) {
+                    rules.put(JSONObject().apply {
+                        put("rule_set", irTags)
+                        put("outbound", "direct")
+                    })
+                }
+                rules.put(JSONObject().apply {
+                    put("domain_suffix", JSONArray().apply { put(".ir"); put("ir") })
+                    put("outbound", "direct")
+                })
+            }
+        }
+
+        root.put("route", JSONObject().apply {
+            if (ruleSets.length() > 0) put("rule_set", ruleSets)
+            put("rules", rules)
+            put("final", if (isGameSplitMode) "direct" else "proxy")
+            put("default_domain_resolver", "dns-direct")
+            put("auto_detect_interface", true)
+        })
+
+        return root.toString(2)
+    }
+
     fun generate(
         rawOrUri: String,
         settings: AppSettingsState,
@@ -142,9 +401,9 @@ object SingBoxConfigGenerator {
                     put("172.19.0.1/30")
                     if (settings.enableIpv6 && !isGameSplitMode) put("fdfe:dcba:9876::1/126")
                 })
-                put("mtu", if (isGameSplitMode) 1360 else settings.mtuSize.coerceIn(1280, 1500))
+                put("mtu", if (isGameSplitMode) 1360 else settings.mtuSize.coerceIn(1280, 9000))
                 put("auto_route", true)
-                put("strict_route", false)
+                put("strict_route", true)
                 put("endpoint_independent_nat", true)
                 put("route_exclude_address", JSONArray().apply {
                     put("10.0.0.0/8")
@@ -153,7 +412,7 @@ object SingBoxConfigGenerator {
                     put("127.0.0.0/8")
                     put("169.254.0.0/16")
                 })
-                put("stack", "mixed")
+                put("stack", "gvisor")
             })
         }
         inbounds.put(JSONObject().apply {
@@ -207,10 +466,16 @@ object SingBoxConfigGenerator {
 
         // 5. Modern Sing-box 1.12+/1.14 Route Rules with Actions
         val rules = JSONArray()
-        // In Full TUN mode, ALWAYS sniff & hijack DNS (port 53 + protocol dns) so Windows OS DNS never fails or loops!
+        // In Full TUN mode, bypass KeepConnect core processes BEFORE hijack-dns to prevent routing loops!
         if (enableTun || settings.enableSniffing || settings.enableFakeDns) {
             rules.put(JSONObject().apply {
                 put("action", "sniff")
+            })
+        }
+        if (enableTun) {
+            rules.put(JSONObject().apply {
+                put("process_name", JSONArray().apply { CORE_BYPASS_PROCESS_NAMES.forEach { put(it) } })
+                put("outbound", "direct")
             })
         }
         if (enableTun || settings.enableLocalDns || settings.enableFakeDns) {
