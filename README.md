@@ -58,7 +58,7 @@ All languages used across this package and its integrated native core ecosystem 
 - **42-Source Deep FreeConfig Smart Finder:** Fast / Standard / Deep scan modes with live streaming verification across Reality, VLESS, Hysteria2, TUIC, Trojan, VMess, Shadowsocks & AmneziaWG.
 - **GeoIP & GeoSite Database Manager:** Default **Iran + Global (`chocolate4u/Iran-v2ray-rules`)**, **V2Fly Official**, and **Loyalsoldier** sources with automatic sync across Xray, V2Fly, and Sing-box `.srs` rule-sets.
 - **Security, Backup & Diagnostics:** Real **WFP Firewall + Proxy Blackhole Kill Switch** (IPv4+IPv6), Crash-Safe Proxy Recovery, Zip-Slip & LAN-ACL Hardening, **Backup & Restore** (plain or AES-256-GCM encrypted `.kpcbackup` + Local Quick Snapshots), **Standalone Speed Test Pro**, **Pro Multi-Protocol Config Editor** (UUID/Encryption/Flow/Transport/FinalMask/TLS/ECH/Reality), and selectable/copyable **DogLog**.
-- **Native Windows Desktop Polish:** Exclusive 3D Sculptural Crystal-Torus Brand Logo (designed with Canva), Real Online Country Flags, DWM Themed Titlebar (shifts to Amber on Minimize), Close Confirmation Dialog (Minimize to Tray / Exit & Disconnect), 3 Themes (**Aurora 3D Flower of Life**, **Midnight Dark**, **Clean Light**), and smooth native scrollbars.
+- **Native Windows Desktop Polish:** Exclusive 3D Cyber-Stealth Hood & Cloaked IP Globe Brand Logo, Real Online Country Flags, DWM Themed Titlebar (shifts to Amber on Minimize), Close Confirmation Dialog (Minimize to Tray / Exit & Disconnect), 3 Themes (**Aurora 3D Flower of Life**, **Midnight Dark**, **Clean Light**), and smooth native scrollbars.
 
 ---
 
