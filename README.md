@@ -113,23 +113,6 @@ Get-FileHash KeepConnectPro-1.1.4-windows-desktop.zip -Algorithm SHA256
 
 ---
 
-## Build From Source
-
-```powershell
-# Run desktop app from source
-.\gradlew.bat run
-
-# Run tests
-.\gradlew.bat test --no-daemon
-
-# Build Windows x64 portable app (auto-bundles Skiko icudtl.dat)
-.\gradlew.bat createDistributable --no-daemon
-
-# Build all GitHub release archives (Desktop, x64, x86, ARM64) + GPG .sig + SHA256SUMS.txt
-.\scripts\package_github_release.ps1
-```
-
----
 
 ## License
 
