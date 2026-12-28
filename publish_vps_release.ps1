@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$VersionName = "1.2.0",
+    [string]$VersionName = "1.1.4",
     [int]$VersionCode = 120,
     [string]$VpsBaseUrl = "https://YOUR-VPS-DOMAIN.com/keepconnect",
     [string]$ChangelogFa = "بهبود سرعت و پایداری، پشتیبانی کامل از WhiteDNS/MasterDNS/VayDNS/SlipNet و آپدیت خودکار",

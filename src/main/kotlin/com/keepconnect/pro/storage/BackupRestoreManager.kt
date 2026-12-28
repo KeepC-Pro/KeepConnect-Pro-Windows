@@ -218,7 +218,7 @@ object BackupRestoreManager {
             }
             BackupPreviewResult(
                 ok = true,
-                appVersion = root.optString("appVersion", "1.2.0"),
+                appVersion = root.optString("appVersion", "1.1.4"),
                 createdAtMs = root.optLong("createdAtMs", file.lastModified()),
                 machineName = root.optString("machineName", ""),
                 isEncrypted = encrypted,

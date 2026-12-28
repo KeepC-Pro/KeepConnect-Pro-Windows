@@ -398,8 +398,8 @@ object AppRepository {
             customDirectRules = DesktopPrefs.getString("custom_direct_rules", ""),
             customProxyRules = DesktopPrefs.getString("custom_proxy_rules", ""),
             customBlockRules = DesktopPrefs.getString("custom_block_rules", ""),
-            customSubscriptionUserAgent = DesktopPrefs.getString("custom_sub_ua", "KeepConnectPro/1.2.0")
-                .let { if (it.contains("v2rayn", ignoreCase = true)) "KeepConnectPro/1.2.0" else it },
+            customSubscriptionUserAgent = DesktopPrefs.getString("custom_sub_ua", "KeepConnectPro/1.1.4")
+                .let { if (it.contains("v2rayn", ignoreCase = true)) "KeepConnectPro/1.1.4" else it },
             autoUpdateSubsOnStart = DesktopPrefs.getBoolean("auto_update_subs_on_start", false),
             autoCleanOldLogsDays = DesktopPrefs.getInt("auto_clean_old_logs_days", 7).coerceIn(1, 90)
         )

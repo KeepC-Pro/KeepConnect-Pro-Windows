@@ -296,7 +296,7 @@ fun AetherStudioScreen() {
                                 scope.launch {
                                     val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
                                     val ok = WindowsNativeCoreManager.installOrUpdateCore("aether", port)
-                                    statusBanner = if (ok) "Installed CluvexStudio/Aether Windows x64 successfully!" else "Failed installing Aether core"
+                                    statusBanner = if (ok) "Installed Aether Engine Windows x64 successfully!" else "Failed installing Aether core"
                                     DesktopToastManager.show(statusBanner, error = !ok)
                                 }
                             }

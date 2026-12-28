@@ -1,5 +1,5 @@
-param(
-    [string]$Version = "1.2.0",
+﻿param(
+    [string]$Version = "1.1.4",
     [string]$JdkHome = "",
     [string]$WixBinDir = ""
 )
@@ -88,28 +88,28 @@ if (-not (Test-Path $ExtractedWxs)) {
 
 $wxs = [System.IO.File]::ReadAllText($ExtractedWxs, [System.Text.Encoding]::UTF8)
 
-# Patch WiX <UpgradeVersion> rules so installing the SAME version (e.g. 1.2.0 over 1.2.0) or newer version
+# Patch WiX <UpgradeVersion> rules so installing ANY version (older, same, or newer — e.g. 1.1.4 over 1.2.0 or 1.1.4 over 1.1.4)
 # AUTOMATICALLY uninstalls the existing KeepConnectPro installation via RemoveExistingProducts without requiring manual uninstall!
 $patched = $wxs
 
-# 1. Upgrade entry: Always detect & auto-uninstall <= current version (IncludeMaximum="yes", OnlyDetect="no")
-$upgradePattern = '(?s)(<UpgradeVersion\b[^>]*Property="JP_UPGRADABLE_FOUND"[^>]*?)IncludeMaximum="[^"]*"'
+# 1. Upgrade entry: Always detect & auto-uninstall ANY prior version (Maximum="99.99.99", IncludeMaximum="yes", OnlyDetect="no")
+$upgradePattern = '(?s)(<UpgradeVersion\b[^>]*Property="JP_UPGRADABLE_FOUND"[^>]*?)Maximum="[^"]*"([^>]*?)IncludeMaximum="[^"]*"'
 if ([regex]::IsMatch($patched, $upgradePattern)) {
-    $patched = [regex]::Replace($patched, $upgradePattern, '$1IncludeMaximum="yes"')
+    $patched = [regex]::Replace($patched, $upgradePattern, '$1Maximum="99.99.99"$2IncludeMaximum="yes"')
 }
 $upgradeOnlyDetect = '(?s)(<UpgradeVersion\b[^>]*?)OnlyDetect="\$\(var\.JpUpgradeVersionOnlyDetectUpgrade\)"([^>]*Property="JP_UPGRADABLE_FOUND")'
 if ([regex]::IsMatch($patched, $upgradeOnlyDetect)) {
     $patched = [regex]::Replace($patched, $upgradeOnlyDetect, '$1OnlyDetect="no"$2')
 }
 
-# 2. Downgrade entry: Strictly > current version ONLY (IncludeMinimum="no") so same-version upgrades are NEVER blocked!
-$downgradePattern = '(?s)(<UpgradeVersion\b[^>]*Property="JP_DOWNGRADABLE_FOUND"[^>]*?)IncludeMinimum="[^"]*"'
+# 2. Downgrade entry: Raise Minimum to 99.99.99 with IncludeMinimum="no" so reinstalling/switching versions is NEVER blocked!
+$downgradePattern = '(?s)(<UpgradeVersion\b[^>]*Property="JP_DOWNGRADABLE_FOUND"[^>]*?)Minimum="[^"]*"([^>]*?)IncludeMinimum="[^"]*"'
 if ([regex]::IsMatch($patched, $downgradePattern)) {
-    $patched = [regex]::Replace($patched, $downgradePattern, '$1IncludeMinimum="no"')
+    $patched = [regex]::Replace($patched, $downgradePattern, '$1Minimum="99.99.99"$2IncludeMinimum="no"')
 }
 
 if (-not ($patched.Contains('IncludeMaximum="yes"') -and $patched.Contains('IncludeMinimum="no"'))) {
-    throw "Failed to patch main.wxs for automatic same-version uninstall/upgrade!"
+    throw "Failed to patch main.wxs for automatic uninstall/upgrade!"
 }
 
 $TargetWxs = Join-Path $ResDir "main.wxs"

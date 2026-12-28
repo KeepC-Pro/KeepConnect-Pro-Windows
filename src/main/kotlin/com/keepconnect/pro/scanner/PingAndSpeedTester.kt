@@ -238,7 +238,7 @@ object PingAndSpeedTester {
                 val req = Request.Builder()
                     .url(url)
                     .header("Connection", "keep-alive")
-                    .header("User-Agent", "KeepConnectPro/1.2.0")
+                    .header("User-Agent", "KeepConnectPro/1.1.4")
                     .build()
 
                 // Step 1: If no warm keep-alive socket exists yet, send warm-up & CLOSE IT COMPLETELY first!

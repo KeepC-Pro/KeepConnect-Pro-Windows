@@ -887,7 +887,7 @@ fun SettingsDesktopScreen() {
                     OutlinedTextField(
                         value = customSubUaText,
                         onValueChange = { customSubUaText = it },
-                        label = { Text(tr("User-Agent سفارشی اشتراک (مثلاً KeepConnectPro/1.2.0)", "Custom Subscription User-Agent")) },
+                        label = { Text(tr("User-Agent سفارشی اشتراک (مثلاً KeepConnectPro/1.1.4)", "Custom Subscription User-Agent")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -896,7 +896,7 @@ fun SettingsDesktopScreen() {
                         icon = Icons.Rounded.Save,
                         height = 42.dp,
                         onClick = {
-                            AppRepository.updateSettings { it.copy(customSubscriptionUserAgent = customSubUaText.trim().ifBlank { "KeepConnectPro/1.2.0" }) }
+                            AppRepository.updateSettings { it.copy(customSubscriptionUserAgent = customSubUaText.trim().ifBlank { "KeepConnectPro/1.1.4" }) }
                             DesktopToastManager.show("Subscription User-Agent saved")
                         }
                     )

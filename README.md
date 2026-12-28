@@ -12,7 +12,7 @@
   <a href="https://github.com/KeepC-Pro"><img src="https://img.shields.io/badge/GitHub-KeepC--Pro-0ea5e9?style=for-the-badge&logo=github" alt="KeepC-Pro GitHub"/></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-10b981?style=for-the-badge" alt="GPL-3.0 License"/></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64%20%7C%20ARM64%20%7C%20x86-3b82f6?style=for-the-badge&logo=windows" alt="Windows Platforms"/>
-  <img src="https://img.shields.io/badge/Version-v1.2.0-f59e0b?style=for-the-badge" alt="Version 1.2.0"/>
+  <img src="https://img.shields.io/badge/Version-v1.1.4-f59e0b?style=for-the-badge" alt="Version 1.1.4"/>
   <a href="./public-key.asc"><img src="https://img.shields.io/badge/GPG-Signed%20Release-8b5cf6?style=for-the-badge&logo=gnuprivacyguard" alt="GPG Signed"/></a>
 </p>
 
@@ -71,18 +71,18 @@ All languages used across this package and its integrated native core ecosystem 
 
 ---
 
-## Download & Release Packages (v1.2.0)
+## Download & Release Packages (v1.1.4)
 
 Every release archive is accompanied by a detached **OpenPGP (`.sig`)** signature verified against [`public-key.asc`](./public-key.asc) and recorded in `SHA256SUMS.txt`.
 
 | Package | Architecture | Format | Signature | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| `KeepConnectPro-1.2.0-windows-x64.exe` | Windows 64-bit (`x64`) | Executable `.exe` | `KeepConnectPro-1.2.0-windows-x64.exe.sig` | Direct Windows 64-bit EXE Installer (Start Menu + Desktop Shortcut) |
-| `KeepConnectPro-1.2.0-windows-x64-setup.exe` | Windows 64-bit (`x64`) | Setup `.exe` | `KeepConnectPro-1.2.0-windows-x64-setup.exe.sig` | Windows Setup Wizard (Start Menu + Desktop Shortcut) |
-| `KeepConnectPro-1.2.0-windows-desktop.zip` | Windows Desktop (`x64`) | Portable `.zip` | `KeepConnectPro-1.2.0-windows-desktop.zip.sig` | Full self-contained bundle (JRE + Skiko + `icudtl.dat`) |
-| `KeepConnectPro-1.2.0-windows-x64.zip` | Windows 64-bit (`x64`) | Portable `.zip` | `KeepConnectPro-1.2.0-windows-x64.zip.sig` | Portable x64 package — extract & run `KeepConnectPro.exe` |
-| `KeepConnectPro-1.2.0-windows-arm64.zip` | Windows ARM64 (`aarch64`) | Portable `.zip` | `KeepConnectPro-1.2.0-windows-arm64.zip.sig` | Native ARM64 OpenJDK 21 JRE + `skiko-windows-arm64.dll` + `icudtl.dat` |
-| `KeepConnectPro-1.2.0-windows-x86.zip` | Windows `x86` (32-bit Compat) | Portable `.zip` | `KeepConnectPro-1.2.0-windows-x86.zip.sig` | Compatibility edition (auto-launches WOW64/x64 GPU UI or 32-bit core launcher) |
+| `KeepConnectPro-1.1.4-windows-x64.exe` | Windows 64-bit (`x64`) | Executable `.exe` | `KeepConnectPro-1.1.4-windows-x64.exe.sig` | Direct Windows 64-bit EXE Installer (Start Menu + Desktop Shortcut) |
+| `KeepConnectPro-1.1.4-windows-x64-setup.exe` | Windows 64-bit (`x64`) | Setup `.exe` | `KeepConnectPro-1.1.4-windows-x64-setup.exe.sig` | Windows Setup Wizard (Auto-Uninstall & Upgrade) |
+| `KeepConnectPro-1.1.4-windows-desktop.zip` | Windows Desktop (`x64`) | Portable `.zip` | `KeepConnectPro-1.1.4-windows-desktop.zip.sig` | Full self-contained bundle (JRE + Skiko + `icudtl.dat`) |
+| `KeepConnectPro-1.1.4-windows-x64.zip` | Windows 64-bit (`x64`) | Portable `.zip` | `KeepConnectPro-1.1.4-windows-x64.zip.sig` | Portable x64 package — extract & run `KeepConnectPro.exe` |
+| `KeepConnectPro-1.1.4-windows-arm64.zip` | Windows ARM64 (`aarch64`) | Portable `.zip` | `KeepConnectPro-1.1.4-windows-arm64.zip.sig` | Native ARM64 OpenJDK 21 JRE + `skiko-windows-arm64.dll` + `icudtl.dat` |
+| `KeepConnectPro-1.1.4-windows-x86.zip` | Windows `x86` (32-bit Compat) | Portable `.zip` | `KeepConnectPro-1.1.4-windows-x86.zip.sig` | Compatibility edition (auto-launches WOW64/x64 GPU UI or 32-bit core launcher) |
 | `public-key.asc` | All Platforms | OpenPGP Key | — | Official RSA-4096 public signing key |
 | `SHA256SUMS.txt` | All Platforms | Checksums | `SHA256SUMS.txt.sig` | SHA-256 hashes of all release files |
 
@@ -97,18 +97,18 @@ Every release archive is accompanied by a detached **OpenPGP (`.sig`)** signatur
 gpg --import public-key.asc
 
 # 2. Verify any release package signature
-gpg --verify KeepConnectPro-1.2.0-windows-x64.exe.sig KeepConnectPro-1.2.0-windows-x64.exe
-gpg --verify KeepConnectPro-1.2.0-windows-x64-setup.exe.sig KeepConnectPro-1.2.0-windows-x64-setup.exe
-gpg --verify KeepConnectPro-1.2.0-windows-desktop.zip.sig KeepConnectPro-1.2.0-windows-desktop.zip
-gpg --verify KeepConnectPro-1.2.0-windows-x64.zip.sig KeepConnectPro-1.2.0-windows-x64.zip
-gpg --verify KeepConnectPro-1.2.0-windows-x86.zip.sig KeepConnectPro-1.2.0-windows-x86.zip
-gpg --verify KeepConnectPro-1.2.0-windows-arm64.zip.sig KeepConnectPro-1.2.0-windows-arm64.zip
+gpg --verify KeepConnectPro-1.1.4-windows-x64.exe.sig KeepConnectPro-1.1.4-windows-x64.exe
+gpg --verify KeepConnectPro-1.1.4-windows-x64-setup.exe.sig KeepConnectPro-1.1.4-windows-x64-setup.exe
+gpg --verify KeepConnectPro-1.1.4-windows-desktop.zip.sig KeepConnectPro-1.1.4-windows-desktop.zip
+gpg --verify KeepConnectPro-1.1.4-windows-x64.zip.sig KeepConnectPro-1.1.4-windows-x64.zip
+gpg --verify KeepConnectPro-1.1.4-windows-x86.zip.sig KeepConnectPro-1.1.4-windows-x86.zip
+gpg --verify KeepConnectPro-1.1.4-windows-arm64.zip.sig KeepConnectPro-1.1.4-windows-arm64.zip
 gpg --verify SHA256SUMS.txt.sig SHA256SUMS.txt
 ```
 
 ```powershell
 # 3. Verify SHA-256 checksum on Windows PowerShell
-Get-FileHash KeepConnectPro-1.2.0-windows-desktop.zip -Algorithm SHA256
+Get-FileHash KeepConnectPro-1.1.4-windows-desktop.zip -Algorithm SHA256
 ```
 
 ---

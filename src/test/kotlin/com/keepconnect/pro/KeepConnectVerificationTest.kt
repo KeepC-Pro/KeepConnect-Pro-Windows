@@ -634,7 +634,7 @@ class KeepConnectVerificationTest {
             // 1. Live Check for Update against local VPS HTTP server
             val info = AppUpdaterManager.checkForUpdate("http://127.0.0.1:$port/update.json", 0)
             println("VPS APP UPDATER CHECK => hasUpdate=${info.hasUpdate}, latest=${info.latestVersion}, url=${info.downloadUrl}")
-            assertTrue(info.hasUpdate, "Must detect v1.3.0 > current v1.2.0")
+            assertTrue(info.hasUpdate, "Must detect v1.3.0 > current v1.1.4")
             assertEquals("v1.3.0", info.latestVersion)
             assertEquals("http://127.0.0.1:$port/KeepConnectPro-Windows-1.3.0.zip", info.downloadUrl)
             assertEquals(exactSha256, info.sha256)
@@ -1356,12 +1356,22 @@ class KeepConnectVerificationTest {
         // Restore default for clean test state
         DesktopPrefs.putBoolean("close_confirm_skip", false)
 
-        // 6. Verify auto-uninstall WiX setup builder script exists and patches IncludeMaximum="yes" & IncludeMinimum="no"
+        // 6. Verify auto-uninstall WiX setup builder script & zero third-party GitHub repo handles in DNS core descriptions
         val setupScript = java.io.File("scripts/build_windows_setup.ps1")
         assertTrue(setupScript.isFile, "scripts/build_windows_setup.ps1 must exist")
         val scriptText = setupScript.readText(Charsets.UTF_8)
-        assertTrue(scriptText.contains("IncludeMaximum=\"yes\""), "Setup script must enable same-version automatic uninstall")
-        assertTrue(scriptText.contains("IncludeMinimum=\"no\""), "Setup script must never block same-version upgrades")
+        assertTrue(scriptText.contains("IncludeMaximum=\"yes\""), "Setup script must enable automatic uninstall")
+        assertTrue(scriptText.contains("IncludeMinimum=\"no\""), "Setup script must never block upgrades/reinstalls")
+        assertEquals("v1.1.4", AppUpdaterManager.APP_VERSION_NAME)
+        val dnsKeys = listOf("stormdns", "masterdns", "vaydns", "slipstream", "dnstt")
+        val bannedHandles = listOf("masterking32", "nullroute1970", "net2share", "Mygod", "github.com")
+        dnsKeys.forEach { key ->
+            val desc = WindowsNativeCoreManager.cores.value[key]?.description.orEmpty()
+            assertTrue(desc.isNotBlank(), "DNS core $key must have a clean description")
+            bannedHandles.forEach { handle ->
+                assertFalse(desc.contains(handle, ignoreCase = true), "DNS core $key UI description must not expose '$handle': $desc")
+            }
+        }
     }
 
     private fun buildSyntheticTlsClientHello(sni: String): ByteArray {

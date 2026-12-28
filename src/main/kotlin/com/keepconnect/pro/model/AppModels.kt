@@ -146,7 +146,7 @@ data class AppSettingsState(
     val customDirectRules: String = "",
     val customProxyRules: String = "",
     val customBlockRules: String = "",
-    val customSubscriptionUserAgent: String = "KeepConnectPro/1.2.0",
+    val customSubscriptionUserAgent: String = "KeepConnectPro/1.1.4",
     val autoUpdateSubsOnStart: Boolean = false,
     val autoCleanOldLogsDays: Int = 7
 )

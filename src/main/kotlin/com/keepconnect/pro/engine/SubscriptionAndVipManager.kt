@@ -132,7 +132,7 @@ object SubscriptionAndVipManager {
                         .followRedirects(true)
                         .build()
                     val subUa = AppRepository.settings.value.customSubscriptionUserAgent.trim()
-                        .let { if (it.isBlank() || it.contains("v2rayn", ignoreCase = true)) "KeepConnectPro/1.2.0" else it }
+                        .let { if (it.isBlank() || it.contains("v2rayn", ignoreCase = true)) "KeepConnectPro/1.1.4" else it }
                     val req = Request.Builder()
                         .url(sub.url.trim())
                         .header("User-Agent", subUa)

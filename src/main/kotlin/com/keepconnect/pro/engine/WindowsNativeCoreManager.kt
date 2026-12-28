@@ -180,7 +180,7 @@ object WindowsNativeCoreManager {
             "stormdns" to CoreBinaryStatus(
                 key = "stormdns",
                 title = "StormDNS / WhiteDNS",
-                description = "nullroute1970/StormDNS • High-Speed WhiteDNS / CottenDNS / Soar Tunnel (CF NS)",
+                description = "High-Speed WhiteDNS / CottenDNS / Soar DNS Tunnel (CF NS)",
                 installed = stormExe != null,
                 version = stormExe?.let { Regex("""v\d{4}\.\d{2}\.\d{2}""").find(it.name)?.value ?: "Installed" } ?: "Not Installed",
                 binaryPath = stormExe?.absolutePath ?: AppPaths.stormDnsDir.absolutePath
@@ -188,7 +188,7 @@ object WindowsNativeCoreManager {
             "masterdns" to CoreBinaryStatus(
                 key = "masterdns",
                 title = "MasterDnsVPN",
-                description = "masterking32/MasterDnsVPN • ARQ Multi-Resolver DNS Tunnel (Encryption 0..5)",
+                description = "ARQ Multi-Resolver DNS Tunnel (Encryption 0..5)",
                 installed = masterExe != null,
                 version = masterExe?.let { Regex("""v\d{4}\.\d{2}\.\d{2}""").find(it.name)?.value ?: queryExeVersion(it, listOf("-version")) } ?: "Not Installed",
                 binaryPath = masterExe?.absolutePath ?: AppPaths.masterDnsDir.absolutePath
@@ -196,7 +196,7 @@ object WindowsNativeCoreManager {
             "vaydns" to CoreBinaryStatus(
                 key = "vaydns",
                 title = "VayDNS / SlipNet",
-                description = "net2share/vaydns • SlipNet & VayDNS Tunnel (UDP / DoH / DoT + DNSTT Compat)",
+                description = "SlipNet & VayDNS Tunnel (UDP / DoH / DoT + DNSTT Compat)",
                 installed = vayExe != null,
                 version = vayExe?.let { queryExeVersion(it, listOf("-v")) } ?: "Not Installed",
                 binaryPath = vayExe?.absolutePath ?: File(AppPaths.vayDnsDir, "vaydns-client.exe").absolutePath
@@ -204,7 +204,7 @@ object WindowsNativeCoreManager {
             "slipstream" to CoreBinaryStatus(
                 key = "slipstream",
                 title = "Slipstream Rust",
-                description = "Mygod/slipstream-rust • High-Speed Multipath QUIC-over-DNS Tunnel",
+                description = "High-Speed Multipath QUIC-over-DNS Tunnel",
                 installed = slipExe != null,
                 version = slipExe?.let { queryExeVersion(it, listOf("--version")) } ?: "Not Installed",
                 binaryPath = slipExe?.absolutePath ?: AppPaths.slipstreamDir.absolutePath
@@ -212,7 +212,7 @@ object WindowsNativeCoreManager {
             "dnstt" to CoreBinaryStatus(
                 key = "dnstt",
                 title = "DNSTT / SlowDNS",
-                description = "net2share/dnstt • Classic DNSTT / NoizDNS Tunnel (UDP / DoH / DoT)",
+                description = "Classic DNSTT / NoizDNS Tunnel (UDP / DoH / DoT)",
                 installed = dnsttExe != null,
                 version = if (dnsttExe != null) "Installed" else "Not Installed",
                 binaryPath = dnsttExe?.absolutePath ?: File(AppPaths.dnsttDir, "dnstt-client.exe").absolutePath

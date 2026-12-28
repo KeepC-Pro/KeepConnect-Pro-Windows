@@ -57,8 +57,8 @@ data class AppUpdaterLiveState(
  * with automatic fallback across primary & secondary Worker mirrors + Cloudflare Clean-IP TLS Fragmentation.
  */
 object AppUpdaterManager {
-    const val APP_VERSION_NAME = "v1.2.0"
-    const val APP_VERSION_CODE = 120L
+    const val APP_VERSION_NAME = "v1.1.4"
+    const val APP_VERSION_CODE = 114L
     private const val MAX_UPDATE_BYTES = 350L * 1024L * 1024L
     private const val PREF_UPDATE_URL = "kpc_win_vps_update_url"
     const val DEFAULT_WORKER_UPDATE_URL = "${SubscriptionAndVipManager.DEFAULT_WORKER_PRIMARY}/v1/update"

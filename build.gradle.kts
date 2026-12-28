@@ -9,7 +9,7 @@ plugins {
 }
 
 group = "com.keepconnect.pro"
-version = "1.2.0"
+version = "1.1.4"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21
@@ -73,7 +73,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "KeepConnectPro"
-            packageVersion = "1.2.0"
+            packageVersion = "1.1.4"
             description = "KeepConnect Pro — Multi-Core Anti-Censorship VPN, Proxy & Network Diagnostics Suite for Windows"
             vendor = "KeepConnect Pro"
             copyright = "GPL-3.0 License"

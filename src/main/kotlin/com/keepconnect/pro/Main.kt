@@ -151,7 +151,7 @@ fun main(args: Array<String>) {
     }
     WindowsSystemIntegration.recoverOrphanedKillSwitchOnStartup()
     WindowsSystemIntegration.recoverOrphanedSystemProxyOnStartup()
-    AppLogger.success("App", "KeepConnect Pro Windows v1.2.0 initialized (Data: ${AppPaths.appDataDir.absolutePath})")
+    AppLogger.success("App", "KeepConnect Pro Windows v1.1.4 initialized (Data: ${AppPaths.appDataDir.absolutePath})")
 
     Runtime.getRuntime().addShutdownHook(Thread {
         WindowsPushNotificationManager.stopBackgroundPolling()

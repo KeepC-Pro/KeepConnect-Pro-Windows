@@ -123,7 +123,7 @@ object OnlineFlagCache {
                 try {
                     val req = Request.Builder()
                         .url(url)
-                        .header("User-Agent", "KeepConnectPro/1.2.0")
+                        .header("User-Agent", "KeepConnectPro/1.1.4")
                         .build()
                     client.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) {

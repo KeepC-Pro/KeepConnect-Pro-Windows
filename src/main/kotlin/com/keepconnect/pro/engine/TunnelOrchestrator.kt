@@ -525,7 +525,7 @@ object TunnelOrchestrator {
         )
         for (url in endpoints) {
             try {
-                val req = Request.Builder().url(url).header("User-Agent", "KeepConnectPro/1.2.0").build()
+                val req = Request.Builder().url(url).header("User-Agent", "KeepConnectPro/1.1.4").build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
                     val raw = resp.body?.string().orEmpty()
@@ -683,7 +683,7 @@ object TunnelOrchestrator {
         // 2. Native CluvexStudio/Aether Engine (MASQUE H2/H3, WARP, WIW, MIM, Gool, Psiphon, Tor)
         if (AetherEngine.shouldUseAether(parsed)) {
             if (!AetherEngine.isBinaryInstalled()) {
-                updateConnectingMessage(seq, "Downloading Aether Engine Windows x64 (CluvexStudio/Aether)...")
+                updateConnectingMessage(seq, "Downloading Aether Engine Windows x64...")
                 WindowsNativeCoreManager.installOrUpdateCore("aether", 0)
             }
             if (AetherEngine.isBinaryInstalled()) {

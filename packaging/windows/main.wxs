@@ -47,13 +47,13 @@
       <UpgradeVersion
         OnlyDetect="no"
         Property="JP_UPGRADABLE_FOUND"
-        Maximum="$(var.JpAppVersion)"
+        Maximum="99.99.99"
         MigrateFeatures="yes"
         IncludeMaximum="yes" />
       <UpgradeVersion
         OnlyDetect="$(var.JpUpgradeVersionOnlyDetectDowngrade)"
         Property="JP_DOWNGRADABLE_FOUND"
-        Minimum="$(var.JpAppVersion)"
+        Minimum="99.99.99"
         MigrateFeatures="yes"
         IncludeMinimum="no" />
     </Upgrade>

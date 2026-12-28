@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 1.2.x   | Yes       |
-| < 1.2.0 | No        |
+| 1.1.x   | Yes       |
+| < 1.1.4 | No        |
 
 ## Verifying Release Authenticity (GPG)
 
@@ -13,10 +13,10 @@ All official releases published under **https://github.com/KeepC-Pro** are signe
 
 ```bash
 gpg --import public-key.asc
-gpg --verify KeepConnectPro-1.2.0-windows-desktop.zip.sig KeepConnectPro-1.2.0-windows-desktop.zip
-gpg --verify KeepConnectPro-1.2.0-windows-x64.zip.sig KeepConnectPro-1.2.0-windows-x64.zip
-gpg --verify KeepConnectPro-1.2.0-windows-x86.zip.sig KeepConnectPro-1.2.0-windows-x86.zip
-gpg --verify KeepConnectPro-1.2.0-windows-arm64.zip.sig KeepConnectPro-1.2.0-windows-arm64.zip
+gpg --verify KeepConnectPro-1.1.4-windows-desktop.zip.sig KeepConnectPro-1.1.4-windows-desktop.zip
+gpg --verify KeepConnectPro-1.1.4-windows-x64.zip.sig KeepConnectPro-1.1.4-windows-x64.zip
+gpg --verify KeepConnectPro-1.1.4-windows-x86.zip.sig KeepConnectPro-1.1.4-windows-x86.zip
+gpg --verify KeepConnectPro-1.1.4-windows-arm64.zip.sig KeepConnectPro-1.1.4-windows-arm64.zip
 gpg --verify SHA256SUMS.txt.sig SHA256SUMS.txt
 ```
 
