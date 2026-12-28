@@ -44,10 +44,14 @@ $JImage = Join-Path $JdkHome "bin\jimage.exe"
 
 # Locate WiX Toolset (WiX 3.11 / 3.14 or WiX 4+)
 if ([string]::IsNullOrWhiteSpace($WixBinDir)) {
+    $envWixBin = ""
+    if (-not [string]::IsNullOrWhiteSpace($env:WIX)) {
+        $envWixBin = Join-Path $env:WIX "bin"
+    }
     $wixCandidates = @(
         (Join-Path $Root "build\wix311"),
         (Join-Path $Root "build\compose\tmp\wix"),
-        (if ($env:WIX) { Join-Path $env:WIX "bin" } else { "" }),
+        $envWixBin,
         "C:\Program Files (x86)\WiX Toolset v3.11\bin",
         "C:\Program Files\WiX Toolset v3.11\bin",
         "C:\Program Files (x86)\WiX Toolset v3.14\bin",
