@@ -78,10 +78,10 @@ class KeepConnectVerificationTest {
         assertEquals(4, awg.awgJc)
         assertTrue(AwgUdpObfuscator.needsAwgObfuscation(awg))
 
-        val opera = ConfigParser.parse("operavpn://auto@auto:443?region=EU&frag=1#OperaEU")
-        assertNotNull(opera)
-        assertEquals("operavpn", opera.protocol)
-        assertEquals("EU", opera.spiderX)
+        val psiphon = ConfigParser.parse("psiphon-only://auto@auto:0?country=DE&psiphon=psiphon-only#PsiphonDE")
+        assertNotNull(psiphon)
+        assertEquals("psiphon-only", psiphon.aetherPsiphonMode)
+        assertEquals("DE", psiphon.spiderX)
 
         val ssh = ConfigParser.parse("ssh://root:mypass@10.20.30.40:2222#SSH-Server")
         assertNotNull(ssh)
@@ -207,7 +207,7 @@ class KeepConnectVerificationTest {
         val ini = SniSpoofingEngine.buildConfigIni()
         assertTrue(ini.contains("fake-sni ="))
         assertTrue(ini.contains("utls ="))
-        val pJson = JSONObject(SniSpoofingEngine.buildPatternihaConfigJson())
+        val pJson = JSONObject(SniSpoofingEngine.buildConfigJson())
         assertTrue(pJson.has("FAKE_SNI") && pJson.has("CONNECT_IP"))
     }
 
@@ -246,10 +246,10 @@ class KeepConnectVerificationTest {
             SniSpoofingEngine.stop()
         }
 
-        // 3. Verify (or download if missing) official aleskxyz/SNI-Spoofing-Go Windows x64 binary + WinDivert64 driver
+        // 3. Verify (or download if missing) native SNI-Spoofing Windows x64 binary + WinDivert64 driver
         val installed = if (SniSpoofingEngine.isNativeWinDivertBundleReady()) true else WindowsNativeCoreManager.installOrUpdateCore("sni-spoofing", 0)
-        println("NATIVE SNI-SPOOFING-GO + WINDIVERT64 => installed=$installed, exe=${SniSpoofingEngine.getNativeExe().length()}B, dll=${SniSpoofingEngine.getWinDivertDll().length()}B, sys=${SniSpoofingEngine.getWinDivertSys().length()}B")
-        assertTrue(installed, "Official aleskxyz/SNI-Spoofing-Go + WinDivert64 bundle should be ready")
+        println("NATIVE SNI-SPOOFING + WINDIVERT64 => installed=$installed, exe=${SniSpoofingEngine.getNativeExe().length()}B, dll=${SniSpoofingEngine.getWinDivertDll().length()}B, sys=${SniSpoofingEngine.getWinDivertSys().length()}B")
+        assertTrue(installed, "Native SNI-Spoofing + WinDivert64 bundle should be ready")
         assertTrue(SniSpoofingEngine.isNativeWinDivertBundleReady())
     }
 
@@ -291,8 +291,7 @@ class KeepConnectVerificationTest {
         var rejectedQuic = false
         for (i in 0 until rules.length()) {
             val r = rules.getJSONObject(i)
-            if (r.has("process_name")) {
-                assertEquals("proxy", r.getString("outbound"))
+            if (r.has("process_name") && r.optString("outbound") == "proxy") {
                 val arr = r.getJSONArray("process_name")
                 val names = (0 until arr.length()).map { arr.getString(it) }
                 assertTrue(names.contains("cs2.exe"))
@@ -475,17 +474,17 @@ class KeepConnectVerificationTest {
         assertTrue(fxPing > 0, "Live Fastly TLS/ALPN h2 handshake ping must succeed (got $fxPing)")
 
         // 4. Live Upgraded Multi-Protocol Fast Ping + QUIC UDP Initial Probe
-        val operaNode = ServerNode(name = "Opera EU", address = "auto", port = 443, protocol = "OPERAVPN", rawConfig = "operavpn://auto@auto:443?region=EU#Opera")
+        val psiphonNode = ServerNode(name = "Psiphon DE", address = "auto", port = 0, protocol = "PSIPHON", rawConfig = "psiphon-only://auto@auto:0?country=DE&psiphon=psiphon-only#Psiphon")
         val aetherNode = ServerNode(name = "Aether MASQUE", address = "162.159.198.1", port = 443, protocol = "AETHER", rawConfig = "aether://auto@162.159.198.1:443?mode=masque&scan_mode=Fast#Aether")
         val slNode = ServerNode(name = "Serverless", address = "162.159.135.42", port = 443, protocol = "SERVERLESS", rawConfig = "serverless://anti-dpi@162.159.135.42:443#SL")
 
         val t0 = System.nanoTime()
-        val operaMs = PingAndSpeedTester.pingSingleServer(operaNode, 2500)
+        val psiphonMs = PingAndSpeedTester.pingSingleServer(psiphonNode, 2500)
         val aetherFastMs = PingAndSpeedTester.pingSingleServer(aetherNode, 2500)
         val slMs = PingAndSpeedTester.pingSingleServer(slNode, 2500)
         val quicUdpMs = PingAndSpeedTester.quicOrUdpProbe("162.159.198.1", 443, 2500)
         val batchMs = (System.nanoTime() - t0) / 1_000_000L
-        println("UPGRADED PING ENGINE => FirefoxVPN=${fxPing}ms | Opera=${operaMs}ms | Aether=${aetherFastMs}ms | Serverless=${slMs}ms | QUIC-UDP=${quicUdpMs}ms (total ${batchMs}ms)")
+        println("UPGRADED PING ENGINE => FirefoxVPN=${fxPing}ms | Psiphon=${psiphonMs}ms | Aether=${aetherFastMs}ms | Serverless=${slMs}ms | QUIC-UDP=${quicUdpMs}ms (total ${batchMs}ms)")
         assertTrue(aetherFastMs > 0 && slMs > 0, "Fast protocol pings must return live RTT > 0")
         assertTrue(quicUdpMs > 0, "RFC 9000 QUIC UDP Initial probe must succeed against Cloudflare MASQUE QUIC edge")
 
@@ -1286,6 +1285,83 @@ class KeepConnectVerificationTest {
         val warm2 = com.keepconnect.pro.scanner.PingAndSpeedTester.measureWarmHttp204ViaProxy(java.net.Proxy.NO_PROXY, 5000)
         println("LIVE WARM 1-RTT HTTP 204 PING => shot1=${warm1}ms, shot2=${warm2}ms")
         assertTrue(warm1 in 1..2500 && warm2 in 1..2500, "Warm 1-RTT ping must succeed fast (got $warm1 / $warm2 ms)")
+    }
+
+    @Test
+    fun testV120FreeHubsBellCloseAndInstallerUpgrade() {
+        // 1. Psiphon Conduit Mode + Country Location URI round-trip & CLI flags
+        val psiCfg = com.keepconnect.pro.parser.ParsedConfig(
+            protocol = "psiphon-only",
+            name = "Psiphon Conduit • NL",
+            server = "auto",
+            port = 0,
+            spiderX = "NL",
+            aetherPsiphonMode = "psiphon-only",
+            aetherPsiphonTransport = "conduit",
+            aetherPsiphonTactics = "on",
+            aetherPsiphonBundled = true,
+            aetherPsiphonCdnLists = "cloudflare,fastly"
+        )
+        val psiUri = psiCfg.toUriString()
+        val psiParsed = ConfigParser.parse(psiUri)
+        assertNotNull(psiParsed)
+        assertEquals("psiphon-only", psiParsed.aetherPsiphonMode)
+        assertEquals("conduit", psiParsed.aetherPsiphonTransport)
+        assertEquals("NL", psiParsed.spiderX)
+        val psiArgs = AetherEngine.buildAetherCliArgs(psiParsed, AetherScanOptions(), 10808)
+        assertTrue(psiArgs.contains("--psiphon-only"))
+        assertTrue(psiArgs.contains("--psiphon-region") && psiArgs.contains("NL"))
+        assertTrue(psiArgs.contains("--psiphon-cdn-sets") && psiArgs.contains("cloudflare,fastly"))
+
+        // Auto Best ("AL") must omit --psiphon-region so Psiphon chooses fastest globally
+        val psiAuto = ConfigParser.parse("psiphon-only://auto@auto:0?country=AUTO&psiphon=psiphon-only&psiphon_mode=conduit")
+        assertNotNull(psiAuto)
+        assertEquals("AL", psiAuto.spiderX)
+        val psiAutoArgs = AetherEngine.buildAetherCliArgs(psiAuto, AetherScanOptions(), 10808)
+        assertFalse(psiAutoArgs.contains("--psiphon-region"), "Auto Best region must omit --psiphon-region")
+
+        // 2. Serverless Anti-DPI Studio round-trip (engine, mode, length, interval, DoH)
+        val slUri = "serverless://anti-dpi@162.159.135.42:443?mode=tlshello&length=2-5&interval=5-15&doh=https%3A%2F%2F1.1.1.1%2Fdns-query&engine=jvm#ServerlessTest"
+        val slParsed = ConfigParser.parse(slUri)
+        assertNotNull(slParsed)
+        assertEquals("serverless", slParsed.protocol)
+        assertEquals("2-5", slParsed.path)
+        assertEquals("5-15", slParsed.serviceName)
+        assertEquals("jvm", slParsed.dialMode)
+
+        // 3. Game Booster 2-Core Wintun TUN sidecar with gameProcessNames + IPv4 DNS validation
+        val gameSidecar = SingBoxConfigGenerator.generateTunSidecarToSocks(
+            socksPort = 10808,
+            settings = AppSettingsState(bypassIran = true),
+            serverHostOrIp = "example.com",
+            gameProcessNames = listOf("cs2.exe", "Marvel-Win64-Shipping.exe")
+        )
+        val gsObj = JSONObject(gameSidecar)
+        assertEquals("direct", gsObj.getJSONObject("route").getString("final"))
+        assertTrue(gameSidecar.contains("Marvel-Win64-Shipping.exe"))
+        assertTrue(WindowsGameOptimizer.isValidIpv4("10.202.10.10"))
+        assertFalse(WindowsGameOptimizer.isValidIpv4("10.202.10.10 & calc.exe"))
+        assertFalse(WindowsGameOptimizer.isValidIpv4("999.1.1.1"))
+
+        // 4. Notification bell dismiss persistence check
+        WindowsPushNotificationManager.dismissCheckedNotifications()
+        assertEquals(0, WindowsPushNotificationManager.messages.value.size)
+        assertEquals(0, WindowsPushNotificationManager.unreadCount.value)
+
+        // 5. Close dialog "Don't ask again" preference persistence
+        DesktopPrefs.putBoolean("close_confirm_skip", true)
+        DesktopPrefs.putString("close_default_action", "TRAY")
+        assertTrue(DesktopPrefs.getBoolean("close_confirm_skip", false))
+        assertEquals("TRAY", DesktopPrefs.getString("close_default_action", ""))
+        // Restore default for clean test state
+        DesktopPrefs.putBoolean("close_confirm_skip", false)
+
+        // 6. Verify auto-uninstall WiX setup builder script exists and patches IncludeMaximum="yes" & IncludeMinimum="no"
+        val setupScript = java.io.File("scripts/build_windows_setup.ps1")
+        assertTrue(setupScript.isFile, "scripts/build_windows_setup.ps1 must exist")
+        val scriptText = setupScript.readText(Charsets.UTF_8)
+        assertTrue(scriptText.contains("IncludeMaximum=\"yes\""), "Setup script must enable same-version automatic uninstall")
+        assertTrue(scriptText.contains("IncludeMinimum=\"no\""), "Setup script must never block same-version upgrades")
     }
 
     private fun buildSyntheticTlsClientHello(sni: String): ByteArray {

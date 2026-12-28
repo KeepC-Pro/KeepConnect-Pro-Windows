@@ -36,6 +36,7 @@ data class PushNotificationMessage(
  */
 object WindowsPushNotificationManager {
     private const val PREF_SEEN_IDS = "kpc_win_push_seen_ids"
+    private const val PREF_DISMISSED_IDS = "kpc_win_push_dismissed_ids"
     private const val PREF_HISTORY = "kpc_win_push_history"
     private const val PREF_BASELINE_SYNCED = "kpc_win_push_baseline_synced"
     private const val POLL_INTERVAL_MS = 15L * 60L * 1000L
@@ -82,10 +83,31 @@ object WindowsPushNotificationManager {
         saveHistory(updated)
     }
 
-    fun clearHistory() {
+    /**
+     * Permanently dismisses all currently visible notifications once the user has opened/checked the bell,
+     * so reopening the bell never shows already-checked notifications again until a new message ID arrives.
+     */
+    fun dismissCheckedNotifications() {
+        val current = _messages.value
+        if (current.isEmpty()) {
+            _unreadCount.value = 0
+            return
+        }
+        val dismissed = loadDismissedIds().toMutableSet()
+        val seen = loadSeenIds().toMutableSet()
+        current.forEach { msg ->
+            dismissed.add(msg.id)
+            seen.add(msg.id)
+        }
+        saveDismissedIds(dismissed)
+        saveSeenIds(seen)
         _messages.value = emptyList()
         _unreadCount.value = 0
         DesktopPrefs.putString(PREF_HISTORY, "[]")
+    }
+
+    fun clearHistory() {
+        dismissCheckedNotifications()
     }
 
     suspend fun pollNow(
@@ -130,22 +152,22 @@ object WindowsPushNotificationManager {
 
         val isFirstInstallSync = !DesktopPrefs.getBoolean(PREF_BASELINE_SYNCED, false)
         val seen = loadSeenIds().toMutableSet()
-        val currentList = _messages.value.toMutableList()
+        val dismissed = loadDismissedIds().toMutableSet()
+        val currentList = _messages.value.filterNot { it.id in dismissed }.toMutableList()
         val newlyArrived = mutableListOf<PushNotificationMessage>()
 
         for (msg in parsed) {
+            if (msg.id in dismissed) continue
             if (!seen.contains(msg.id)) {
                 seen.add(msg.id)
                 currentList.removeAll { it.id == msg.id }
                 if (isFirstInstallSync) {
-                    // On first install, silently baseline existing notifications without popping up a toast/tray alert
-                    currentList.add(0, msg.copy(isRead = true))
+                    // On first install, silently mark baseline notifications as dismissed so bell starts clean
+                    dismissed.add(msg.id)
                 } else {
                     newlyArrived.add(msg)
                     currentList.add(0, msg.copy(isRead = false))
                 }
-            } else if (currentList.none { it.id == msg.id }) {
-                currentList.add(0, msg.copy(isRead = true))
             }
         }
 
@@ -155,6 +177,7 @@ object WindowsPushNotificationManager {
 
         val trimmedHistory = currentList.take(30)
         saveSeenIds(seen)
+        saveDismissedIds(dismissed)
         saveHistory(trimmedHistory)
         _messages.value = trimmedHistory
         _unreadCount.value = trimmedHistory.count { !it.isRead }
@@ -236,7 +259,25 @@ object WindowsPushNotificationManager {
         DesktopPrefs.putString(PREF_SEEN_IDS, arr.toString())
     }
 
+    private fun loadDismissedIds(): Set<String> {
+        val out = linkedSetOf<String>()
+        runCatching {
+            val arr = JSONArray(DesktopPrefs.getString(PREF_DISMISSED_IDS, "[]"))
+            for (i in 0 until arr.length()) {
+                arr.optString(i, "").takeIf { it.isNotBlank() }?.let(out::add)
+            }
+        }
+        return out
+    }
+
+    private fun saveDismissedIds(ids: Set<String>) {
+        val arr = JSONArray()
+        ids.toList().takeLast(100).forEach { arr.put(it) }
+        DesktopPrefs.putString(PREF_DISMISSED_IDS, arr.toString())
+    }
+
     private fun loadSavedHistory(): List<PushNotificationMessage> {
+        val dismissed = loadDismissedIds()
         val out = mutableListOf<PushNotificationMessage>()
         runCatching {
             val arr = JSONArray(DesktopPrefs.getString(PREF_HISTORY, "[]"))
@@ -245,7 +286,7 @@ object WindowsPushNotificationManager {
                 val id = o.optString("id", "").trim()
                 val title = o.optString("title", "").trim()
                 val body = o.optString("body", "").trim()
-                if (id.isNotEmpty() && title.isNotEmpty()) {
+                if (id.isNotEmpty() && id !in dismissed && title.isNotEmpty()) {
                     out.add(
                         PushNotificationMessage(
                             id = id,

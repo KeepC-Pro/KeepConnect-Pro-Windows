@@ -228,7 +228,7 @@ object WindowsNativeCoreManager {
             "sni-spoofing" to CoreBinaryStatus(
                 key = "sni-spoofing",
                 title = "SNI Spoofing + WinDivert",
-                description = "aleskxyz/SNI-Spoofing-Go + WinDivert64 • Fake ClientHello & uTLS DPI Bypass",
+                description = "Native WinDivert64 SNI Engine • Fake ClientHello & uTLS DPI Bypass",
                 installed = sniReady,
                 version = if (sniReady) "WinDivert64 Ready" else if (sniExe.isFile) "Missing WinDivert.dll" else "Not Installed",
                 binaryPath = sniExe.absolutePath
@@ -707,8 +707,8 @@ object WindowsNativeCoreManager {
         val targetDir = AppPaths.sniSpoofingDir
         targetDir.mkdirs()
 
-        // 1. Download official sni-spoofing-windows-amd64.exe from aleskxyz/SNI-Spoofing-Go
-        updateState("sni-spoofing") { it.copy(progressPercent = 10, statusNote = "Fetching aleskxyz/SNI-Spoofing-Go latest release...") }
+        // 1. Download native sni-spoofing-windows-amd64.exe binary
+        updateState("sni-spoofing") { it.copy(progressPercent = 10, statusNote = "Fetching SNI-Spoofing latest release...") }
         val sniJson = DnsCleanResolver.fetchUrlSmart(
             "https://api.github.com/repos/aleskxyz/SNI-Spoofing-Go/releases/latest",
             activeSocksPort,
@@ -810,7 +810,7 @@ object WindowsNativeCoreManager {
                 statusNote = if (ready) "Up to Date ✓ ($tag)" else "Installed exe (WinDivert64 missing)"
             )
         }
-        AppLogger.success("CoreUpdater", "SNI-Spoofing-Go ($tag) + WinDivert64 installation finished (ready=$ready)")
+        AppLogger.success("CoreUpdater", "SNI Spoofing ($tag) + WinDivert64 installation finished (ready=$ready)")
         return ready
     }
 

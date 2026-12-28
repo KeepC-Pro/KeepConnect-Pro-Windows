@@ -286,21 +286,53 @@ object TunnelOrchestrator {
         connectJob = scope.launch {
             stopAllEnginesInternal(disableWinProxy = true, flushDns = false)
             TrafficMeter.reset()
-            var sbExe = WindowsNativeCoreManager.getSingBoxExe()
-            if (!sbExe.isFile) {
-                updateConnectingMessage(mySeq, "Downloading Sing-box Windows x64 core for Game TUN...")
-                WindowsNativeCoreManager.installOrUpdateCore("singbox", 0)
-                sbExe = WindowsNativeCoreManager.getSingBoxExe()
-            }
-            if (!sbExe.isFile) {
-                _liveState.value = _liveState.value.copy(
-                    status = ConnectionStatus.ERROR,
-                    statusMessage = "Sing-box core required for Per-Game TUN Boost (install in Cores tab)"
-                )
-                return@launch
-            }
             val rawDecrypted = SubscriptionAndVipManager.decryptVipPayload(server.rawConfig)
-            val res = startSingBoxProcess(sbExe, rawDecrypted, settings, forceTun = true, gameProcessNames = gameProcesses)
+            val parsed = ConfigParser.parse(rawDecrypted)
+            val useSingBoxPrimary = parsed == null ||
+                settings.coreEngineChoice == CoreEngineChoice.SING_BOX ||
+                SingBoxConfigGenerator.isRawSingBoxJson(rawDecrypted) ||
+                (settings.coreEngineChoice == CoreEngineChoice.AUTO && SingBoxConfigGenerator.shouldPreferSingBox(parsed))
+
+            val res: Pair<Boolean, String> = if (useSingBoxPrimary) {
+                var sbExe = WindowsNativeCoreManager.getSingBoxExe()
+                if (!sbExe.isFile) {
+                    updateConnectingMessage(mySeq, "Downloading Sing-box Windows x64 core for Game TUN...")
+                    WindowsNativeCoreManager.installOrUpdateCore("singbox", 0)
+                    sbExe = WindowsNativeCoreManager.getSingBoxExe()
+                }
+                if (!sbExe.isFile) {
+                    false to "Sing-box core required for Per-Game TUN Boost (install in Check for Update tab)"
+                } else {
+                    startSingBoxProcess(sbExe, rawDecrypted, settings, forceTun = true, gameProcessNames = gameProcesses)
+                }
+            } else {
+                // Two-Core Game Boost TUN: Xray-core handles VLESS/MLKEM/XHTTP/Reality/Fragment/WG,
+                // while lightweight Wintun TUN sidecar routes ONLY selected game .exe processes into Xray!
+                var xrayExe = WindowsNativeCoreManager.getXrayExe()
+                if (!xrayExe.isFile) {
+                    updateConnectingMessage(mySeq, "Downloading Xray-core Windows x64 for Game Boost...")
+                    WindowsNativeCoreManager.installOrUpdateCore("xray", 0)
+                    xrayExe = WindowsNativeCoreManager.getXrayExe()
+                }
+                if (!xrayExe.isFile) {
+                    false to "Xray-core required for Game Boost (install in Check for Update tab)"
+                } else {
+                    val xrayRes = startXrayProcess(xrayExe, rawDecrypted, settings)
+                    if (!xrayRes.first) {
+                        xrayRes
+                    } else {
+                        updateConnectingMessage(mySeq, "Attaching Per-Game Wintun TUN (${gameProcesses.size} EXEs)...")
+                        val tunRes = attachTunSidecarToLocalSocks(
+                            socksPort = settings.localSocksPort,
+                            settings = settings,
+                            serverHostOrIp = parsed.server,
+                            seq = mySeq,
+                            gameProcessNames = gameProcesses
+                        )
+                        if (!tunRes.first) false to tunRes.second else true to "${xrayRes.second} + GAME-TUN"
+                    }
+                }
+            }
             if (mySeq != connectSeq.get()) return@launch
             if (!res.first) {
                 stopAllEnginesInternal(disableWinProxy = true, flushDns = false)
@@ -317,7 +349,7 @@ object TunnelOrchestrator {
                 connectedSinceMs = System.currentTimeMillis(),
                 statusMessage = "Per-Game Boost Active: ${gameProcesses.take(3).joinToString(", ")}"
             )
-            AppLogger.success("GameBoost", "Per-Game TUN active for ${gameProcesses.joinToString(", ")} via ${server.name}")
+            AppLogger.success("GameBoost", "Per-Game TUN active (${res.second}) for ${gameProcesses.joinToString(", ")} via ${server.name}")
             startTelemetryLoop(mySeq, settings)
             probeExitGeoAndLatencyAsync(mySeq, settings.localSocksPort, settings.localHttpPort)
         }
@@ -557,16 +589,6 @@ object TunnelOrchestrator {
         val proto = parsed.protocol.lowercase()
 
         // 1. Built-in Zero-Binary Engines
-        if (proto == "operavpn") {
-            val ok = OperaFreeVpnEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
-            if (!ok) return false to "Opera VPN gateway handshake failed"
-            if (settings.connectionMode == ConnectionMode.TUN_VPN) {
-                val tunRes = attachTunSidecarToLocalSocks(settings.localSocksPort, settings, parsed.server, seq)
-                if (!tunRes.first) return false to tunRes.second
-                return true to "OPERA-FREE + TUN"
-            }
-            return true to "OPERA-FREE"
-        }
         if (proto in setOf("firefoxvpn", "fxvpn", "ffvpn")) {
             val res = FirefoxVpnEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
             if (!res.first) return res
@@ -588,7 +610,7 @@ object TunnelOrchestrator {
             return true to "SSH-JSCH"
         }
         if (proto in setOf("serverless", "domainfronting") &&
-            (settings.coreEngineChoice == CoreEngineChoice.BUILT_IN || !WindowsNativeCoreManager.getXrayExe().isFile)
+            (parsed.dialMode.equals("jvm", true) || settings.coreEngineChoice == CoreEngineChoice.BUILT_IN || !WindowsNativeCoreManager.getXrayExe().isFile)
         ) {
             val ok = DpiBypassEngine.start(parsed, settings.localSocksPort, settings.localHttpPort, settings.lanShareEnabled)
             if (!ok) return false to "Could not bind Anti-DPI local ports"
@@ -655,7 +677,7 @@ object TunnelOrchestrator {
             return true to engineLabel
         }
         if (proto == "riseupvpn") {
-            return false to "RiseupVPN desktop bridge is not yet enabled; use Firefox Free VPN, Opera Free VPN, Serverless Anti-DPI, or Aether"
+            return false to "RiseupVPN desktop bridge is not yet enabled; use Firefox Free VPN, Psiphon Free VPN, Serverless Anti-DPI, or Aether"
         }
 
         // 2. Native CluvexStudio/Aether Engine (MASQUE H2/H3, WARP, WIW, MIM, Gool, Psiphon, Tor)
@@ -1115,7 +1137,6 @@ object TunnelOrchestrator {
         LanShareProxyServer.stop()
         AwgUdpObfuscator.stop()
         DpiBypassEngine.stop()
-        OperaFreeVpnEngine.stop()
         SshTunnelEngine.stop()
         runCatching { nativeHttpBridge?.stop() }
         nativeHttpBridge = null

@@ -8,7 +8,7 @@
     {
       "language": "Kotlin",
       "version": "2.3.0 (JVM 21)",
-      "role": "Primary Windows Desktop Application, Compose Multiplatform UI, Tunnel Orchestrator, Protocol Parsers, Scanners, OpenVPN/Firefox/Opera/Serverless Engines, JNA Win32 Integration",
+      "role": "Primary Windows Desktop Application, Compose Multiplatform UI, Tunnel Orchestrator, Protocol Parsers, Scanners, OpenVPN/Firefox/Psiphon/Serverless Engines, JNA Win32 Integration",
       "paths": ["src/main/kotlin/**/*.kt", "build.gradle.kts", "settings.gradle.kts"]
     },
     {

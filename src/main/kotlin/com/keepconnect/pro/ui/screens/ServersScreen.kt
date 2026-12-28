@@ -137,7 +137,7 @@ fun ServersScreen() {
     var exportJsonModal by remember { mutableStateOf<Pair<String, String>?>(null) }
     var editingServer by remember { mutableStateOf<ServerNode?>(null) }
 
-    val protocols = listOf("ALL", "VLESS", "VMESS", "TROJAN", "HYSTERIA2", "TUIC", "SHADOWSOCKS", "WIREGUARD", "OPENVPN", "AETHER", "STORMDNS", "MASTERDNS", "VAYDNS", "SLIPSTREAM", "DNSTT", "FIREFOXVPN", "OPERAVPN", "SERVERLESS", "SSH")
+    val protocols = listOf("ALL", "VLESS", "VMESS", "TROJAN", "HYSTERIA2", "TUIC", "SHADOWSOCKS", "WIREGUARD", "OPENVPN", "AETHER", "PSIPHON", "STORMDNS", "MASTERDNS", "VAYDNS", "SLIPSTREAM", "DNSTT", "FIREFOXVPN", "SERVERLESS", "SSH")
     val groups = remember(servers) { listOf("ALL") + servers.map { it.groupName.ifBlank { "Default" } }.distinct() }
     val filtered = remember(servers, query, protoFilter, groupFilter) {
         val q = query.trim().lowercase()

@@ -20,7 +20,19 @@
 
 ## Overview
 
-**KeepConnect Pro for Windows** is the native desktop counterpart to [KeepConnect Pro](https://github.com/KeepC-Pro/KeepConnect-Pro), built with **Kotlin 2.3** and **Compose Multiplatform Desktop (Skia DirectX)**. It combines 12+ native tunneling & anti-censorship engines, a 42-source live FreeConfig Smart Finder, full OpenVPN Tunneling & Gaming modes, Windows WFP Kill Switch, GeoIP/GeoSite/Sing-box `.srs` routing databases, Standalone Speed Test Pro, AES-256 Backup & Restore, Pro Multi-Protocol Config Editor, real online country flags, and DogLog into a single GPU-accelerated desktop app with **English (LTR)** and **Persian / پارسی (RTL)** support.
+**KeepConnect Pro for Windows** is the native desktop counterpart to [KeepConnect Pro](https://github.com/KeepC-Pro/KeepConnect-Pro), built with **Kotlin 2.3** and **Compose Multiplatform Desktop (Skia DirectX)**. It combines 12+ native tunneling & anti-censorship engines, a 42-source live FreeConfig Smart Finder, built-in **Firefox Free VPN**, **Psiphon Conduit + Global Locations**, **Cloudflare WARP Free (1.1.1.1 Turbo)**, **Serverless Anti-DPI Studio**, **KeepPing Game Booster**, full OpenVPN Tunneling & Gaming modes, Windows WFP Kill Switch, GeoIP/GeoSite/Sing-box `.srs` routing databases, Standalone Speed Test Pro, AES-256 Backup & Restore, Pro Multi-Protocol Config Editor, real online country flags, and DogLog into a single GPU-accelerated desktop app with **English (LTR)** and **Persian / پارسی (RTL)** support.
+
+---
+
+## Screenshots
+
+| Connect Hub (Dashboard) | Free Finder & Built-In VPNs |
+| :---: | :---: |
+| ![Connect Hub Dashboard](docs/screenshots/dashboard.png) | ![Free Finder and Built-in VPNs](docs/screenshots/free-hub.png) |
+
+| KeepPing Game Booster & Telemetry HUD | Servers & Subscriptions Manager |
+| :---: | :---: |
+| ![KeepPing Game Booster](docs/screenshots/game-booster.png) | ![Servers and Subscriptions](docs/screenshots/servers.png) |
 
 ---
 
@@ -53,12 +65,13 @@ All languages used across this package and its integrated native core ecosystem 
   - **Sing-box 1.14 + Wintun TUN** (Full-System Windows VPN, Hysteria2, TUIC v5, WireGuard/AmneziaWG endpoints, local binary `.srs` GeoIP/GeoSite/Ad-Block rule-sets).
   - **OpenVPN 2.6 + Wintun** (Dedicated Tunneling Studio + Low-Latency Gaming Mode with MTU/UDP tuning).
   - **DNS Tunneling Suite:** WhiteDNS / StormDNS, MasterDnsVPN (Encryption 0–5), VayDNS / SlipNet, Slipstream Rust, DNSTT.
-  - **Built-In Free Engines:** Firefox Free VPN (Mozilla Fastly H2/H1), Opera Free VPN (Zero-Binary Fragment), Aether v2.5 (MASQUE H3 / WARP / Psiphon / Tor), Serverless Anti-DPI, SSH Dynamic Proxy.
+  - **Built-In Free Engines:** Firefox Free VPN (Mozilla Fastly H2/H1), Psiphon Free VPN (**Conduit Relay Mode**, 12+ Country Locations, CDN Fronting & RSA-Verified Servers), **Cloudflare WARP Free (1.1.1.1 Turbo, WARP-in-WARP 2-Hop, HTTPS/H2 & Clean Endpoint Scanner)**, **Serverless Anti-DPI Studio** (Iran DPI Presets, Edge Scanner & Live Verify), Aether Studio, and SSH Dynamic Proxy.
+  - **KeepPing Game Booster:** Two-Core Per-Process Wintun TUN Split Routing (works across Xray VLESS/MLKEM/XHTTP & Sing-box Hysteria2/TUIC), OpenVPN Gaming Mode, Live 50-Point Ping/Jitter HUD, Anti-Sanction Game DNS Switcher, and Windows TCP/QoS Optimizer.
   - **SNI Spoofing + WinDivert64:** Fake ClientHello & uTLS DPI bypass.
 - **42-Source Deep FreeConfig Smart Finder:** Fast / Standard / Deep scan modes with live streaming verification across Reality, VLESS, Hysteria2, TUIC, Trojan, VMess, Shadowsocks & AmneziaWG.
 - **GeoIP & GeoSite Database Manager:** Default **Iran + Global (`chocolate4u/Iran-v2ray-rules`)**, **V2Fly Official**, and **Loyalsoldier** sources with automatic sync across Xray, V2Fly, and Sing-box `.srs` rule-sets.
 - **Security, Backup & Diagnostics:** Real **WFP Firewall + Proxy Blackhole Kill Switch** (IPv4+IPv6), Crash-Safe Proxy Recovery, Zip-Slip & LAN-ACL Hardening, **Backup & Restore** (plain or AES-256-GCM encrypted `.kpcbackup` + Local Quick Snapshots), **Standalone Speed Test Pro**, **Pro Multi-Protocol Config Editor** (UUID/Encryption/Flow/Transport/FinalMask/TLS/ECH/Reality), and selectable/copyable **DogLog**.
-- **Native Windows Desktop Polish:** Exclusive Dark Obsidian & Smoked-Titanium 3D `KC` Monogram Logo, Real Online Country Flags, DWM Themed Titlebar (shifts to Amber on Minimize), Close Confirmation Dialog (Minimize to Tray / Exit & Disconnect), 3 Themes (**Aurora 3D Flower of Life**, **Midnight Dark**, **Clean Light**), and smooth native scrollbars.
+- **Native Windows Desktop Polish:** Exclusive High-Contrast Royal-Sapphire & Platinum-Cyan 3D `KC` Monogram Logo, Real Online Country Flags, DWM Themed Titlebar (shifts to Amber on Minimize), Automatic Same-Version Upgrade Installer (auto-uninstalls previous versions cleanly), Close Confirmation Dialog with "Don't ask again" option, Modern Connection Status Pill, 3 Themes (**Aurora 3D Flower of Life**, **Midnight Dark**, **Clean Light**), and smooth native scrollbars.
 
 ---
 

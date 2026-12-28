@@ -123,7 +123,7 @@ object PingAndSpeedTester {
     /**
      * Ultra-Fast, Authentic 1-RTT Ping:
      * - Resolves DNS outside the timer (cached) so DNS overhead never inflates ping
-     * - TCP protocols (VLESS/VMess/Trojan/SS/SSH/Opera/Serverless): pure 1-RTT TCP SYN->SYN-ACK connect RTT
+     * - TCP protocols (VLESS/VMess/Trojan/SS/SSH/Serverless): pure 1-RTT TCP SYN->SYN-ACK connect RTT
      * - UDP/QUIC protocols (Hysteria2/TUIC/WireGuard/AmneziaWG/Aether): authentic 1-RTT RFC 9000 QUIC/UDP probe
      * - Connected active server: warm 1-RTT Keep-Alive HTTP 204 latency inside the live tunnel
      */
@@ -153,10 +153,6 @@ object PingAndSpeedTester {
             if (fastTcp > 0) return@withContext fastTcp
             val ms = FirefoxVpnEngine.measureEdgePing(cfg, timeoutMs).toInt()
             return@withContext if (ms > 0) ms else -2
-        }
-
-        if (proto == "operavpn") {
-            return@withContext tcpProbe("77.111.247.143", 443, timeoutMs)
         }
 
         if (proto in setOf("serverless", "domainfronting")) {
@@ -311,8 +307,8 @@ object PingAndSpeedTester {
             return@withContext if (ms > 0) ms else -2
         }
 
-        // 4. Built-in Opera / Serverless / SSH -> protocol-specific verified probe
-        if (proto in setOf("operavpn", "serverless", "domainfronting", "ssh", "openvpn", "ovpn")) {
+        // 4. Built-in Serverless / SSH / OpenVPN -> protocol-specific verified probe
+        if (proto in setOf("serverless", "domainfronting", "ssh", "openvpn", "ovpn")) {
             return@withContext pingSingleServer(node, 2600)
         }
 

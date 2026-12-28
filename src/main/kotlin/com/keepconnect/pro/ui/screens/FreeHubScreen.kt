@@ -64,14 +64,14 @@ import com.keepconnect.pro.scanner.DiscoveredFreeConfig
 import com.keepconnect.pro.scanner.FinderScanDepth
 import com.keepconnect.pro.scanner.FreeConfigFinder
 import com.keepconnect.pro.storage.AppRepository
-import com.keepconnect.pro.ui.components.AetherBrandIcon
+import com.keepconnect.pro.ui.components.CloudflareWarpBrandIcon
 import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
 import com.keepconnect.pro.ui.components.DnsTunnelBrandIcon
 import com.keepconnect.pro.ui.components.FirefoxBrandIcon
 import com.keepconnect.pro.ui.components.OpenVpnBrandIcon
-import com.keepconnect.pro.ui.components.OperaBrandIcon
 import com.keepconnect.pro.ui.components.ProtocolBadge
+import com.keepconnect.pro.ui.components.PsiphonBrandIcon
 import com.keepconnect.pro.ui.components.Sculpted3DCard
 import com.keepconnect.pro.ui.components.SculptedButton
 import com.keepconnect.pro.ui.components.SculptedChip
@@ -96,6 +96,9 @@ fun FreeHubScreen() {
     var statusText by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<DiscoveredFreeConfig>>(emptyList()) }
     var showFirefoxDialog by remember { mutableStateOf(false) }
+    var showPsiphonDialog by remember { mutableStateOf(false) }
+    var showWarpDialog by remember { mutableStateOf(false) }
+    var showServerlessDialog by remember { mutableStateOf(false) }
     val pageScrollState = rememberScrollState()
     val resultsListState = rememberLazyListState()
 
@@ -226,28 +229,15 @@ fun FreeHubScreen() {
                         onConnect = { showFirefoxDialog = true }
                     )
                     FreeBuiltinCard(
-                        title = "Opera Free VPN (EU)",
-                        subtitle = tr("اتصال فوری بدون هسته خارجی • TLS Fragment", "Zero-binary JVM tunnel • Anti-DPI Fragment"),
-                        badge = "OPERAVPN",
-                        featureTags = listOf("Zero-Binary", "TLS Fragment", "EU Edge"),
-                        buttonLabel = tr("اتصال فوری اروپا", "Connect Europe"),
-                        accent = Color(0xFFEF4444),
-                        brandIcon = { OperaBrandIcon(size = 38.dp) },
+                        title = "Psiphon Free VPN",
+                        subtitle = tr("سایفون رایگان با حالت Conduit Relay، انتخاب ۱۲+ کشور و دامین‌فرانتینگ CDN", "Free Unlimited Psiphon • Conduit Relay Mode, 12+ Locations & CDN Fronting"),
+                        badge = "CONDUIT",
+                        featureTags = listOf("Conduit", "12+ Countries", "RSA Anti-DPI"),
+                        buttonLabel = tr("باز کردن پنل سایفون", "Open Psiphon Hub"),
+                        accent = Color(0xFFDC2626),
+                        brandIcon = { PsiphonBrandIcon(size = 38.dp) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onConnect = {
-                            val node = ServerNode(
-                                name = "Opera Free VPN • Europe",
-                                address = "auto",
-                                port = 443,
-                                protocol = "OPERAVPN",
-                                rawConfig = "operavpn://auto@auto:443?region=EU&frag=1#Opera%20Free%20VPN%20EU",
-                                groupName = "Built-in Free",
-                                countryCode = "NL",
-                                isVipLocked = true
-                            )
-                            AppRepository.addOrUpdateServer(node)
-                            TunnelOrchestrator.connect(node)
-                        }
+                        onConnect = { showPsiphonDialog = true }
                     )
                 }
                 Row(
@@ -255,55 +245,29 @@ fun FreeHubScreen() {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     FreeBuiltinCard(
-                        title = "Aether MASQUE H3",
-                        subtitle = tr("هسته بومی Aether v2.5 • QUIC/H3 + Psiphon/Tor", "Native Aether v2.5 • MASQUE H3 + Psiphon/Tor"),
-                        badge = "AETHER",
-                        featureTags = listOf("MASQUE H3", "WARP UDP", "Psiphon/Tor"),
-                        buttonLabel = tr("اتصال فوری Aether", "Connect Aether"),
-                        accent = p.accentCyan,
-                        brandIcon = { AetherBrandIcon(size = 38.dp) },
+                        title = "Cloudflare WARP Free",
+                        subtitle = tr("سرویس پرسرعت و نامحدود ۱.۱.۱.۱ کلادفلر • WARP Turbo، دولایه WARP-in-WARP و اسکنر IP تمیز", "100% Free Unlimited 1.1.1.1 Anycast • WARP Turbo, 2-Hop Unblock & Clean Endpoint Scanner"),
+                        badge = "WARP 1.1.1.1",
+                        featureTags = listOf("100% Free", "Turbo UDP/H2", "2-Hop Unblock"),
+                        buttonLabel = tr("باز کردن پنل WARP", "Open WARP Free"),
+                        accent = Color(0xFFF97316),
+                        brandIcon = { CloudflareWarpBrandIcon(size = 38.dp) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onConnect = {
-                            val node = ServerNode(
-                                name = "Aether • MASQUE H3 Auto",
-                                address = "auto",
-                                port = 0,
-                                protocol = "AETHER",
-                                rawConfig = "aether://auto@auto:0?mode=masque&scan_mode=Fast&ip_ver=IPv4&sni=www.cloudflare.com&fp=chrome&fragment=1#Aether%20MASQUE%20H3",
-                                groupName = "Built-in Free",
-                                countryCode = "DE",
-                                isVipLocked = true
-                            )
-                            AppRepository.addOrUpdateServer(node)
-                            TunnelOrchestrator.connect(node)
-                        }
+                        onConnect = { showWarpDialog = true }
                     )
                     FreeBuiltinCard(
                         title = "Serverless Anti-DPI",
                         subtitle = tr(
-                            "عبور مستقیم از فیلترینگ بدون نیاز به سرور خارجی • تکه‌تکه کردن TLS ClientHello و DNS امن DoH",
-                            "Direct zero-server censorship bypass • Splits TLS ClientHello packets + encrypted Clean DoH"
+                            "عبور مستقیم و بدون سرور از فیلترینگ • پروفایل‌های آماده DPI، اسکنر آی‌پی Edge و تست زنده",
+                            "Zero-Server DPI Bypass Studio • Iran DPI Presets, Clean Edge Scanner & Live Anti-DPI Verify"
                         ),
                         badge = "SERVERLESS",
-                        featureTags = listOf("Zero-Server", "TLS Fragment", "Clean DoH"),
-                        buttonLabel = tr("اتصال مستقیم Serverless", "Connect Serverless"),
+                        featureTags = listOf("Zero-Server", "TLS Fragment", "Edge Scanner"),
+                        buttonLabel = tr("باز کردن استودیو Serverless", "Open Serverless Studio"),
                         accent = p.accentGold,
                         brandIcon = { ServerlessAntiDpiIcon(size = 38.dp) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        onConnect = {
-                            val node = ServerNode(
-                                name = "Serverless Anti-DPI • Direct",
-                                address = "162.159.135.42",
-                                port = 443,
-                                protocol = "SERVERLESS",
-                                rawConfig = "serverless://anti-dpi@162.159.135.42:443?mode=tlshello&length=10-20&interval=10-20#Serverless%20Anti-DPI",
-                                groupName = "Built-in Free",
-                                countryCode = "DE",
-                                isVipLocked = true
-                            )
-                            AppRepository.addOrUpdateServer(node)
-                            TunnelOrchestrator.connect(node)
-                        }
+                        onConnect = { showServerlessDialog = true }
                     )
                 }
             }
@@ -531,6 +495,15 @@ fun FreeHubScreen() {
     }
     if (showFirefoxDialog) {
         FirefoxVpnHubDialog(onDismiss = { showFirefoxDialog = false })
+    }
+    if (showPsiphonDialog) {
+        PsiphonHubDialog(onDismiss = { showPsiphonDialog = false })
+    }
+    if (showWarpDialog) {
+        CloudflareWarpHubDialog(onDismiss = { showWarpDialog = false })
+    }
+    if (showServerlessDialog) {
+        ServerlessHubDialog(onDismiss = { showServerlessDialog = false })
     }
 }
 

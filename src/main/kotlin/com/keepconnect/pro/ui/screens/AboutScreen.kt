@@ -176,7 +176,7 @@ fun AboutScreen() {
                         "OpenVPN 2.6 + Wintun" to tr("تونلینگ مجزا + حالت گیمینگ کم‌پینگ (MTU 1360 • Fast-IO • Split Regions)", "Standalone Tunneling + Low-Latency Gaming Mode (MTU 1360 • Fast-IO • Split Regions)"),
                         "Aether MASQUE v2.5" to tr("MASQUE H2/H3 • WARP • WIW/MIM/Gool • ECH • Psiphon & Tor Bridge", "MASQUE H2/H3 • WARP • WIW/MIM/Gool • ECH • Psiphon & Tor Bridge"),
                         "5x Native DNS Tunnels" to "StormDNS / WhiteDNS • MasterDnsVPN • VayDNS / SlipNet • Slipstream Rust • DNSTT",
-                        "Zero-Config Free VPNs" to "Firefox Free VPN (Fastly H2/H1 • 50GB) • Opera Free VPN • Serverless Anti-DPI",
+                        "Zero-Config Free VPNs" to "Firefox Free VPN (Fastly H2/H1 • 50GB) • Psiphon Free VPN (RSA-Verified) • Serverless Anti-DPI",
                         "SNI-Spoofing + WinDivert64" to tr("دور زدن DPI با بسته Fake ClientHello و تکه‌تکه کردن SNI در سطح کرنل", "Kernel-level WinDivert64 Fake ClientHello & uTLS SNI-Spoofing DPI bypass"),
                         "Zero-Leak WFP Kill Switch" to tr("فایروال ضدنشت ویندوز با بازیابی خودکار و DoH Shield", "Windows Filtering Platform zero-leak firewall lock + DoH Shield")
                     )

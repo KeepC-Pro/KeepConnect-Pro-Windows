@@ -237,10 +237,10 @@ fun FirefoxBrandIcon(
 }
 
 /**
- * Authentic Opera 3D crimson "O" ring emblem with inner depth shadow & specular top rim.
+ * Authentic Psiphon Free VPN 3D crimson-coral orbital "P" emblem with metallic rim & glowing core.
  */
 @Composable
-fun OperaBrandIcon(
+fun PsiphonBrandIcon(
     size: Dp = 36.dp,
     modifier: Modifier = Modifier
 ) {
@@ -248,41 +248,113 @@ fun OperaBrandIcon(
         val c = Offset(this.size.width / 2f, this.size.height / 2f)
         val r = this.size.minDimension * 0.44f
 
-        // Outer crimson O body
+        // 3D Crimson-Red metallic sphere backing
         drawCircle(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color(0xFFFF3B4E), Color(0xFFDC143C), Color(0xFF990A24)),
-                startY = c.y - r,
-                endY = c.y + r
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFFF5A5F), Color(0xFFDC2626), Color(0xFF7F1D1D)),
+                center = Offset(c.x - r * 0.22f, c.y - r * 0.22f),
+                radius = r * 1.35f
             ),
             radius = r,
             center = c
         )
 
-        // Secondary right-side 3D bevel crescent
-        drawArc(
-            brush = Brush.verticalGradient(listOf(Color(0xFFFF6B7A), Color(0xFF7F091B))),
-            startAngle = -65f,
-            sweepAngle = 135f,
-            useCenter = false,
-            topLeft = Offset(c.x - r * 0.82f, c.y - r * 0.82f),
-            size = Size(r * 1.64f, r * 1.64f),
-            style = Stroke(width = r * 0.24f, cap = StrokeCap.Round)
+        // Subtle outer specular metallic ring
+        drawCircle(
+            brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color(0xFF7F1D1D).copy(alpha = 0.4f))),
+            radius = r,
+            center = c,
+            style = Stroke(width = 1.4.dp.toPx())
         )
 
-        // Inner sculpted oval cutout (dark core + highlight rim)
-        val innerW = r * 0.78f
-        val innerH = r * 1.24f
-        drawOval(
-            color = Color(0xFF0E0B1A),
-            topLeft = Offset(c.x - innerW / 2f, c.y - innerH / 2f),
-            size = Size(innerW, innerH)
+        // Crisp sculptural white "P" + anti-censorship orbital arc
+        val sw = (r * 0.24f).coerceAtLeast(2.2.dp.toPx())
+        // Vertical stem of P
+        drawLine(
+            color = Color.White,
+            start = Offset(c.x - r * 0.26f, c.y - r * 0.44f),
+            end = Offset(c.x - r * 0.26f, c.y + r * 0.46f),
+            strokeWidth = sw,
+            cap = StrokeCap.Round
         )
-        drawOval(
-            brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.25f), Color(0xFF5C0615))),
-            topLeft = Offset(c.x - innerW / 2f, c.y - innerH / 2f),
-            size = Size(innerW, innerH),
-            style = Stroke(width = 1.2.dp.toPx())
+        // Curved top bowl of P
+        drawArc(
+            color = Color.White,
+            startAngle = -90f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(c.x - r * 0.48f, c.y - r * 0.44f),
+            size = Size(r * 0.90f, r * 0.54f),
+            style = Stroke(width = sw, cap = StrokeCap.Round)
+        )
+        // Glowing golden-amber signal dot symbolizing open tunnel breakthrough
+        drawCircle(
+            color = Color(0xFFFDE047),
+            radius = r * 0.14f,
+            center = Offset(c.x + r * 0.34f, c.y + r * 0.36f)
+        )
+    }
+}
+
+/**
+ * Authentic Cloudflare WARP Free (1.1.1.1 Turbo) emblem: 3D luminous amber-coral cloud + white-gold lightning bolt.
+ */
+@Composable
+fun CloudflareWarpBrandIcon(
+    size: Dp = 36.dp,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val c = Offset(w / 2f, h / 2f)
+        val r = this.size.minDimension * 0.45f
+
+        // Soft warm ambient halo
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFFF97316).copy(alpha = 0.36f), Color(0xFFEA580C).copy(alpha = 0.14f), Color.Transparent),
+                center = c,
+                radius = r * 1.18f
+            ),
+            radius = r * 1.18f,
+            center = c
+        )
+
+        // 3D Rounded Ember-Orange Squircle Backing
+        val corner = r * 0.56f
+        val pad = w * 0.08f
+        drawRoundRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFB923C), Color(0xFFF97316), Color(0xFFC2410C)),
+                start = Offset(pad, pad),
+                end = Offset(w - pad, h - pad)
+            ),
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, h - pad * 2f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner)
+        )
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.55f), Color.Transparent)),
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, h - pad * 2f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(corner, corner),
+            style = Stroke(width = 1.25.dp.toPx())
+        )
+
+        // Crisp stylized Turbo Bolt ("WARP 1.1.1.1")
+        val bolt = Path().apply {
+            moveTo(w * 0.57f, h * 0.19f)
+            lineTo(w * 0.28f, h * 0.54f)
+            lineTo(w * 0.49f, h * 0.54f)
+            lineTo(w * 0.43f, h * 0.81f)
+            lineTo(w * 0.72f, h * 0.46f)
+            lineTo(w * 0.51f, h * 0.46f)
+            close()
+        }
+        drawPath(
+            path = bolt,
+            brush = Brush.verticalGradient(listOf(Color.White, Color(0xFFFEF3C7)))
         )
     }
 }

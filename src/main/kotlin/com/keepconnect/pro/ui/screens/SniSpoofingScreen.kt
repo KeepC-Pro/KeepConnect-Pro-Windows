@@ -167,8 +167,8 @@ fun SniSpoofingScreen() {
                                 text = if (state.isRunning) {
                                     "${state.activeBackend} • ${state.listenAddress} → ${state.connectTarget} (Conns: ${state.totalConnections})"
                                 } else {
-                                    tr("تزریق ClientHello جعلی با Fake-SNI و تکه‌تکه کردن دقیق SNI (مبتنی بر aleskxyz & patterniha)",
-                                        "Injects wrong-seq decoy TLS ClientHello + exact SNI-boundary split (aleskxyz & patterniha)")
+                                    tr("تزریق ClientHello جعلی با Fake-SNI و تکه‌تکه کردن دقیق SNI (تغییر توالی + uTLS)",
+                                        "Injects wrong-seq decoy TLS ClientHello + exact SNI-boundary split (uTLS DPI Bypass)")
                                 },
                                 color = if (state.isRunning) p.emerald else p.textMuted,
                                 fontSize = 11.sp
@@ -190,7 +190,7 @@ fun SniSpoofingScreen() {
                                         val port = if (TunnelOrchestrator.isConnected) tunnelLive.localSocksPort else 0
                                         val ok = WindowsNativeCoreManager.installOrUpdateCore("sni-spoofing", port)
                                         DesktopToastManager.show(
-                                            if (ok) "Installed SNI-Spoofing-Go + WinDivert64!" else "Install failed (check internet or connect proxy first)",
+                                            if (ok) "Installed SNI Spoofing + WinDivert64!" else "Install failed (check internet or connect proxy first)",
                                             error = !ok
                                         )
                                     }
@@ -408,7 +408,7 @@ fun SniSpoofingScreen() {
                         onClick = {
                             syncInputsToConfig()
                             clipboard.setText(AnnotatedString(SniSpoofingEngine.buildConfigIni()))
-                            DesktopToastManager.show("Copied aleskxyz config.ini")
+                            DesktopToastManager.show("Copied config.ini")
                         }
                     )
                     SculptedButton(
@@ -419,8 +419,8 @@ fun SniSpoofingScreen() {
                         colorEnd = Color(0xFFD97706),
                         onClick = {
                             syncInputsToConfig()
-                            clipboard.setText(AnnotatedString(SniSpoofingEngine.buildPatternihaConfigJson()))
-                            DesktopToastManager.show("Copied patterniha config.json")
+                            clipboard.setText(AnnotatedString(SniSpoofingEngine.buildConfigJson()))
+                            DesktopToastManager.show("Copied config.json")
                         }
                     )
                 }

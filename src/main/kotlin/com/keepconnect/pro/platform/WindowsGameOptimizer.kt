@@ -20,6 +20,12 @@ data class WindowsGameTweakStatus(
 object WindowsGameOptimizer {
     private const val MULTIMEDIA_KEY = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile"
     private const val TCPIP_INTERFACES_KEY = "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces"
+    private val STRICT_IPV4_REGEX = Regex("^(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$")
+
+    fun isValidIpv4(ip: String): Boolean = STRICT_IPV4_REGEX.matches(ip.trim())
+
+    private fun sanitizeAdapterName(raw: String): String =
+        raw.trim().replace(Regex("[\\r\\n\"&|;<>`^]"), "").take(80)
 
     fun inspectCurrentStatus(): WindowsGameTweakStatus {
         if (!WindowsSystemIntegration.isWindowsOs) {
@@ -101,9 +107,18 @@ object WindowsGameOptimizer {
         if (!WindowsSystemIntegration.isRunningAsAdmin()) {
             return false to "Setting Windows Adapter DNS requires Administrator rights"
         }
-        val cleanAdapter = adapterName.trim().ifBlank { detectPrimaryActiveAdapterName() }
+        val cleanPrimary = primaryDns.trim()
+        val cleanSecondary = secondaryDns.trim()
+        if (!isValidIpv4(cleanPrimary)) {
+            return false to "Invalid Primary DNS IPv4 address"
+        }
+        if (cleanSecondary.isNotEmpty() && !isValidIpv4(cleanSecondary)) {
+            return false to "Invalid Secondary DNS IPv4 address"
+        }
+        val cleanAdapter = sanitizeAdapterName(adapterName.ifBlank { detectPrimaryActiveAdapterName() })
+        if (cleanAdapter.isBlank()) return false to "Active network adapter not found"
         return try {
-            val p1 = ProcessBuilder("netsh", "interface", "ip", "set", "dns", "name=$cleanAdapter", "static", primaryDns.trim())
+            val p1 = ProcessBuilder("netsh", "interface", "ip", "set", "dns", "name=$cleanAdapter", "static", cleanPrimary)
                 .redirectErrorStream(true)
                 .start()
             val out1 = p1.inputStream.bufferedReader().readText().trim()
@@ -112,8 +127,8 @@ object WindowsGameOptimizer {
                 return false to "netsh set dns failed: ${out1.ifBlank { "Exit ${p1.exitValue()}" }}"
             }
 
-            if (secondaryDns.isNotBlank()) {
-                val p2 = ProcessBuilder("netsh", "interface", "ip", "add", "dns", "name=$cleanAdapter", secondaryDns.trim(), "index=2")
+            if (cleanSecondary.isNotEmpty()) {
+                val p2 = ProcessBuilder("netsh", "interface", "ip", "add", "dns", "name=$cleanAdapter", cleanSecondary, "index=2")
                     .redirectErrorStream(true)
                     .start()
                 p2.inputStream.bufferedReader().readText()
@@ -121,8 +136,8 @@ object WindowsGameOptimizer {
             }
 
             WindowsSystemIntegration.flushWindowsDnsCache()
-            AppLogger.success("GameDNS", "Applied DNS $primaryDns / $secondaryDns to adapter '$cleanAdapter'")
-            true to "Game DNS applied ($primaryDns) on $cleanAdapter"
+            AppLogger.success("GameDNS", "Applied DNS $cleanPrimary / $cleanSecondary to adapter '$cleanAdapter'")
+            true to "Game DNS applied ($cleanPrimary) on $cleanAdapter"
         } catch (e: Throwable) {
             false to "DNS apply error: ${e.message}"
         }
@@ -133,7 +148,8 @@ object WindowsGameOptimizer {
         if (!WindowsSystemIntegration.isRunningAsAdmin()) {
             return false to "Restoring Windows Adapter DNS requires Administrator rights"
         }
-        val cleanAdapter = adapterName.trim().ifBlank { detectPrimaryActiveAdapterName() }
+        val cleanAdapter = sanitizeAdapterName(adapterName.ifBlank { detectPrimaryActiveAdapterName() })
+        if (cleanAdapter.isBlank()) return false to "Active network adapter not found"
         return try {
             val p = ProcessBuilder("netsh", "interface", "ip", "set", "dns", "name=$cleanAdapter", "dhcp")
                 .redirectErrorStream(true)

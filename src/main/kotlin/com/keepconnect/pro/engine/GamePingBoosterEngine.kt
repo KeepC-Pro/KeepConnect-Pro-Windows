@@ -100,6 +100,8 @@ object GamePingBoosterEngine {
         GameProfile("pubg", "PUBG: Battlegrounds", "Battle Royale", "DE • AE • TR", listOf("TslGame.exe")),
         GameProfile("gtav", "GTA V / FiveM", "Open World", "DE • NL • TR", listOf("GTA5.exe", "FiveM.exe", "FiveM_GTAProcess.exe")),
         GameProfile("ow2", "Overwatch 2", "FPS", "BH • DE • NL", listOf("Overwatch.exe")),
+        GameProfile("marvel", "Marvel Rivals", "Hero Shooter", "AE • DE • NL", listOf("Marvel-Win64-Shipping.exe", "MarvelRivals_Launcher.exe")),
+        GameProfile("deltaforce", "Delta Force", "Tactical FPS", "DE • AE • SG", listOf("DeltaForceClient-Win64-Shipping.exe")),
         GameProfile("roblox", "Roblox", "Sandbox", "DE • NL • US", listOf("RobloxPlayerBeta.exe")),
         GameProfile("minecraft", "Minecraft", "Sandbox", "DE • NL • FI", listOf("Minecraft.Windows.exe", "javaw.exe")),
         GameProfile("discord", "Discord Voice & App", "Voice Chat", "DE • NL • FI", listOf("Discord.exe"))

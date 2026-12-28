@@ -47,9 +47,14 @@ object AppRepository {
             DesktopPrefs.putString("selected_server_id", seeded.first().id)
             DesktopPrefs.putBoolean("initial_seed_v1_done", true)
         } else {
-            _servers.value = loadedServers
-            if (_selectedServerId.value.isBlank() && loadedServers.isNotEmpty()) {
-                _selectedServerId.value = loadedServers.first().id
+            // Migrate away any legacy Opera VPN built-in entries cleanly
+            val cleaned = loadedServers.filterNot { it.protocol.equals("OPERAVPN", ignoreCase = true) }
+            if (cleaned.size != loadedServers.size) {
+                saveServersToDisk(cleaned)
+            }
+            _servers.value = cleaned
+            if ((_selectedServerId.value.isBlank() || cleaned.none { it.id == _selectedServerId.value }) && cleaned.isNotEmpty()) {
+                _selectedServerId.value = cleaned.first().id
             }
         }
         _subscriptions.value = loadSubscriptionsFromDisk()
@@ -58,24 +63,26 @@ object AppRepository {
     private fun buildStarterNodes(): List<ServerNode> = listOf(
         ServerNode(
             id = UUID.randomUUID().toString(),
-            name = "Opera Free VPN • Europe (Built-in)",
+            name = "Psiphon Free VPN • Germany (Built-in)",
             address = "auto",
-            port = 443,
-            protocol = "OPERAVPN",
-            rawConfig = "operavpn://auto@auto:443?region=EU&frag=1#Opera%20Free%20VPN%20%E2%80%A2%20Europe",
+            port = 0,
+            protocol = "PSIPHON",
+            rawConfig = "psiphon-only://auto@auto:0?country=DE&psiphon=psiphon-only#Psiphon%20Free%20VPN%20%E2%80%A2%20Germany",
             groupName = "Built-in Free",
-            countryCode = "NL",
-            isFavorite = true
+            countryCode = "DE",
+            isFavorite = true,
+            isVipLocked = true
         ),
         ServerNode(
             id = UUID.randomUUID().toString(),
-            name = "Opera Free VPN • Americas (Built-in)",
+            name = "Psiphon Free VPN • Netherlands (Built-in)",
             address = "auto",
-            port = 443,
-            protocol = "OPERAVPN",
-            rawConfig = "operavpn://auto@auto:443?region=AM&frag=1#Opera%20Free%20VPN%20%E2%80%A2%20Americas",
+            port = 0,
+            protocol = "PSIPHON",
+            rawConfig = "psiphon-only://auto@auto:0?country=NL&psiphon=psiphon-only#Psiphon%20Free%20VPN%20%E2%80%A2%20Netherlands",
             groupName = "Built-in Free",
-            countryCode = "US"
+            countryCode = "NL",
+            isVipLocked = true
         ),
         ServerNode(
             id = UUID.randomUUID().toString(),
@@ -86,7 +93,8 @@ object AppRepository {
             rawConfig = "serverless://anti-dpi@162.159.135.42:443?mode=tlshello&length=10-20&interval=10-20#Serverless%20Anti-DPI",
             groupName = "Built-in Free",
             countryCode = "DE",
-            isFavorite = true
+            isFavorite = true,
+            isVipLocked = true
         )
     )
 

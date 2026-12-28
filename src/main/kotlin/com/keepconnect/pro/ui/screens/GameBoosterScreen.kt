@@ -1,6 +1,7 @@
 package com.keepconnect.pro.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -131,6 +133,18 @@ fun GameBoosterScreen() {
     var dnsList by remember { mutableStateOf(GamePingBoosterEngine.DEFAULT_GAME_DNS_PRESETS) }
 
     var customExeInput by remember { mutableStateOf("") }
+    val pageScrollState = rememberScrollState()
+    val isGameBoostActive = tunnelLive.status == ConnectionStatus.CONNECTED &&
+        tunnelLive.activeEngineName.contains("GAME-TUN", ignoreCase = true)
+
+    fun ensureAdminForGameTweak(actionTag: String): Boolean {
+        if (WindowsSystemIntegration.isRunningAsAdmin()) return true
+        val ok = WindowsSystemIntegration.relaunchElevatedAndExit(actionTag) {
+            TunnelOrchestrator.shutdownSynchronouslyOnExit()
+        }
+        if (!ok) DesktopToastManager.show("Administrator permission was cancelled", error = true)
+        return false
+    }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -139,10 +153,11 @@ fun GameBoosterScreen() {
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(pageScrollState)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -341,24 +356,33 @@ fun GameBoosterScreen() {
 
                     val selectedCount = GamePingBoosterEngine.getSelectedProcessNames().size
                     SculptedButton(
-                        text = tr(
-                            "بوست ${selectedGameIds.size} بازی انتخابی ($selectedCount فایل .exe) با سرور: ${selectedServer?.name ?: "انتخاب نشده"}",
-                            "Boost ${selectedGameIds.size} Games ($selectedCount EXEs) via ${selectedServer?.name ?: "No Server"}"
-                        ),
-                        icon = Icons.Rounded.RocketLaunch,
-                        colorStart = p.accentAmethyst,
-                        colorEnd = p.accentCyan,
+                        text = if (isGameBoostActive) {
+                            tr("قطع شتاب‌دهنده بازی (${tunnelLive.activeEngineName})", "Stop Per-Game TUN Boost")
+                        } else {
+                            tr(
+                                "بوست ${selectedGameIds.size} بازی انتخابی ($selectedCount فایل .exe) با سرور: ${selectedServer?.name ?: "انتخاب نشده"}",
+                                "Boost ${selectedGameIds.size} Games ($selectedCount EXEs) via ${selectedServer?.name ?: "No Server"}"
+                            )
+                        },
+                        icon = if (isGameBoostActive) Icons.Rounded.Stop else Icons.Rounded.RocketLaunch,
+                        colorStart = if (isGameBoostActive) p.danger else p.accentAmethyst,
+                        colorEnd = if (isGameBoostActive) Color(0xFFB91C1C) else p.accentCyan,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            val srv = selectedServer
-                            val procs = GamePingBoosterEngine.getSelectedProcessNames()
-                            if (srv == null) {
-                                DesktopToastManager.show("Select a low-ping WireGuard/Hysteria2/VLESS server first", error = true)
-                            } else if (procs.isEmpty()) {
-                                DesktopToastManager.show("Check at least one game below", error = true)
+                            if (isGameBoostActive) {
+                                TunnelOrchestrator.disconnect()
+                                DesktopToastManager.show("Per-Game Boost stopped")
                             } else {
-                                TunnelOrchestrator.connectGameBoosterSplitTun(srv, procs)
-                                DesktopToastManager.show("Activating Per-Game TUN Boost for ${procs.size} process(es)...")
+                                val srv = selectedServer
+                                val procs = GamePingBoosterEngine.getSelectedProcessNames()
+                                if (srv == null) {
+                                    DesktopToastManager.show("Select a low-ping WireGuard/Hysteria2/VLESS server first", error = true)
+                                } else if (procs.isEmpty()) {
+                                    DesktopToastManager.show("Check at least one game below", error = true)
+                                } else {
+                                    TunnelOrchestrator.connectGameBoosterSplitTun(srv, procs)
+                                    DesktopToastManager.show("Activating Per-Game TUN Boost for ${procs.size} process(es)...")
+                                }
                             }
                         }
                     )
@@ -767,6 +791,7 @@ fun GameBoosterScreen() {
                             colorStart = Color(0xFF64748B),
                             colorEnd = Color(0xFF475569),
                             onClick = {
+                                if (!ensureAdminForGameTweak("game_boost_tab")) return@SculptedButton
                                 scope.launch {
                                     val (ok, msg) = withContext(Dispatchers.IO) {
                                         WindowsGameOptimizer.restoreAutoDhcpDns(tweakStatus.activeAdapterName)
@@ -785,6 +810,7 @@ fun GameBoosterScreen() {
                             GameDnsRowItem(
                                 preset = dns,
                                 onApply = {
+                                    if (!ensureAdminForGameTweak("game_boost_tab")) return@GameDnsRowItem
                                     scope.launch {
                                         val (ok, msg) = withContext(Dispatchers.IO) {
                                             WindowsGameOptimizer.applyGamingDnsToAdapter(tweakStatus.activeAdapterName, dns.primary, dns.secondary)
@@ -830,6 +856,7 @@ fun GameBoosterScreen() {
                             colorEnd = Color(0xFFD97706),
                             modifier = Modifier.weight(1f),
                             onClick = {
+                                if (!ensureAdminForGameTweak("game_boost_tab")) return@SculptedButton
                                 scope.launch {
                                     val (ok, msg) = withContext(Dispatchers.IO) { WindowsGameOptimizer.applyWindowsGamingNetworkTweaks() }
                                     tweakStatus = withContext(Dispatchers.IO) { WindowsGameOptimizer.inspectCurrentStatus() }
@@ -843,6 +870,7 @@ fun GameBoosterScreen() {
                             colorStart = Color(0xFF64748B),
                             colorEnd = Color(0xFF475569),
                             onClick = {
+                                if (!ensureAdminForGameTweak("game_boost_tab")) return@SculptedButton
                                 scope.launch {
                                     val (ok, msg) = withContext(Dispatchers.IO) { WindowsGameOptimizer.restoreWindowsDefaultNetworkTweaks() }
                                     tweakStatus = withContext(Dispatchers.IO) { WindowsGameOptimizer.inspectCurrentStatus() }
@@ -869,6 +897,11 @@ fun GameBoosterScreen() {
                 }
             }
         }
+    }
+    VerticalScrollbar(
+        adapter = rememberScrollbarAdapter(pageScrollState),
+        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 3.dp, top = 8.dp, bottom = 8.dp)
+    )
     }
 }
 

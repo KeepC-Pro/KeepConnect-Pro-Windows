@@ -807,6 +807,45 @@ fun SettingsDesktopScreen() {
                     })
                 }
 
+                Spacer(Modifier.height(10.dp))
+                var closeSkip by remember { mutableStateOf(com.keepconnect.pro.platform.DesktopPrefs.getBoolean("close_confirm_skip", false)) }
+                var closeAction by remember { mutableStateOf(com.keepconnect.pro.platform.DesktopPrefs.getString("close_default_action", "TRAY")) }
+                Text(tr("رفتار دکمه بستن پنجره (×):", "Window Close (×) Behavior:"), color = p.textMuted, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SculptedChip(
+                        label = tr("همیشه بپرس", "Ask Every Time"),
+                        selected = !closeSkip,
+                        accent = p.accentGold,
+                        onClick = {
+                            closeSkip = false
+                            com.keepconnect.pro.platform.DesktopPrefs.putBoolean("close_confirm_skip", false)
+                        }
+                    )
+                    SculptedChip(
+                        label = tr("انتقال به Tray", "Minimize to Tray"),
+                        selected = closeSkip && closeAction.equals("TRAY", true),
+                        accent = p.accentCyan,
+                        onClick = {
+                            closeSkip = true
+                            closeAction = "TRAY"
+                            com.keepconnect.pro.platform.DesktopPrefs.putBoolean("close_confirm_skip", true)
+                            com.keepconnect.pro.platform.DesktopPrefs.putString("close_default_action", "TRAY")
+                        }
+                    )
+                    SculptedChip(
+                        label = tr("خروج کامل", "Exit & Disconnect"),
+                        selected = closeSkip && closeAction.equals("EXIT", true),
+                        accent = p.danger,
+                        onClick = {
+                            closeSkip = true
+                            closeAction = "EXIT"
+                            com.keepconnect.pro.platform.DesktopPrefs.putBoolean("close_confirm_skip", true)
+                            com.keepconnect.pro.platform.DesktopPrefs.putString("close_default_action", "EXIT")
+                        }
+                    )
+                }
+
                 Spacer(Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SculptedSettingRow(

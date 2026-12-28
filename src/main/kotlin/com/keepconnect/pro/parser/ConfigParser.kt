@@ -185,9 +185,16 @@ data class ParsedConfig(
                 val q = if (publicKey.isNotBlank()) "?key=${enc(publicKey)}" else ""
                 "ssh://$auth@$hostFmt:$port$q$remark"
             }
-            "operavpn" -> {
-                val region = spiderX.ifBlank { "EU" }.uppercase()
-                "operavpn://auto@${hostFmt.ifBlank { "auto" }}:$port?region=${enc(region)}&frag=1$remark"
+            "psiphon", "psiphon-only" -> {
+                val cc = spiderX.ifBlank { "AL" }.uppercase()
+                val params = mutableListOf("country=${enc(cc)}", "psiphon=psiphon-only")
+                if (aetherPsiphonTransport.isNotBlank()) params.add("psiphon_mode=${enc(aetherPsiphonTransport.trim().lowercase())}")
+                if (aetherPsiphonTactics.isNotBlank() && aetherPsiphonTactics != "auto") params.add("psiphon_tactics=${enc(aetherPsiphonTactics.trim().lowercase())}")
+                params.add("bundled=${if (aetherPsiphonBundled) "1" else "0"}")
+                if (aetherPsiphonCdnLists.isNotBlank()) params.add("cdn_lists=${enc(aetherPsiphonCdnLists.trim())}")
+                if (aetherPsiphonFrontingIps.isNotBlank()) params.add("fronting_ips=${enc(aetherPsiphonFrontingIps.trim())}")
+                if (aetherPsiphonCdnSni.isNotBlank()) params.add("cdn_sni=${enc(aetherPsiphonCdnSni.trim())}")
+                "psiphon-only://auto@auto:0?${params.joinToString("&")}$remark"
             }
             "firefoxvpn", "fxvpn", "ffvpn" -> {
                 val cc = spiderX.ifBlank { "REC" }.uppercase()
@@ -198,9 +205,18 @@ data class ParsedConfig(
                 "firefoxvpn://$cc@${hostFmt.ifBlank { "p.m1.fastly-masque.net" }}:${port.takeIf { it in 1..65535 } ?: 2499}?${params.joinToString("&")}$remark"
             }
             "serverless" -> {
+                val pkt = mode.ifBlank { "tlshello" }
                 val len = path.ifBlank { "10-20" }
                 val ivl = serviceName.ifBlank { "10-20" }
-                "serverless://anti-dpi@${hostFmt.ifBlank { "162.159.135.42" }}:$port?mode=tlshello&length=${enc(len)}&interval=${enc(ivl)}$remark"
+                val params = mutableListOf(
+                    "mode=${enc(pkt)}",
+                    "length=${enc(len)}",
+                    "interval=${enc(ivl)}"
+                )
+                if (host.isNotBlank()) params.add("doh=${enc(host.trim())}")
+                if (sni.isNotBlank()) params.add("sni=${enc(sni.trim())}")
+                if (dialMode.isNotBlank()) params.add("engine=${enc(dialMode.trim().lowercase())}")
+                "serverless://anti-dpi@${hostFmt.ifBlank { "162.159.135.42" }}:$port?${params.joinToString("&")}$remark"
             }
             "aether", "gool", "tor-only", "aether-tor", "warp-tor", "masque", "masque-h2", "masque-http2", "warp-masque", "warp", "warp-psiphon", "psiphon", "cfon", "oblivion", "psiphon-only" -> {
                 val encSecret = enc(uuid.trim().ifBlank { "auto" })
@@ -346,7 +362,7 @@ data class ParsedConfig(
 object ConfigParser {
 
     private val URI_SCHEME_REGEX = Regex(
-        """(?:vless|vmess|trojan|hysteria2|hy2|tuic|tuicv5|ss|shadowsocks|wireguard|wg|amneziawg|awg|vpn|ssh|openvpn|ovpn|operavpn|firefoxvpn|fxvpn|riseupvpn|serverless|domainfronting|warp|masque|masque-h2|masque-http2|warp-masque|warp-psiphon|psiphon|cfon|oblivion|psiphon-only|aether|gool|tor-only|aether-tor|warp-tor|stormdns|storm|sdns|cottendns|whitedns|soar|masterdns|masterdnsvpn|mdns|dnstt|dnst|slowdns|noizdns|vaydns|slipnet|slipnet-enc|slipstream|socks|socks5|http)://[^\s"'<>`]+""",
+        """(?:vless|vmess|trojan|hysteria2|hy2|tuic|tuicv5|ss|shadowsocks|wireguard|wg|amneziawg|awg|vpn|ssh|openvpn|ovpn|firefoxvpn|fxvpn|riseupvpn|serverless|domainfronting|warp|masque|masque-h2|masque-http2|warp-masque|warp-psiphon|psiphon|cfon|oblivion|psiphon-only|aether|gool|tor-only|aether-tor|warp-tor|stormdns|storm|sdns|cottendns|whitedns|soar|masterdns|masterdnsvpn|mdns|dnstt|dnst|slowdns|noizdns|vaydns|slipnet|slipnet-enc|slipstream|socks|socks5|http)://[^\s"'<>`]+""",
         RegexOption.IGNORE_CASE
     )
 
@@ -517,7 +533,6 @@ object ConfigParser {
             "wireguard", "wg", "amneziawg", "awg" -> parseWireGuardOrAwg(normalized, scheme)
             "openvpn", "ovpn" -> parseOpenVpnUri(normalized)
             "ssh" -> parseSsh(normalized)
-            "operavpn" -> parseOperaVpn(normalized)
             "firefoxvpn", "fxvpn", "ffvpn" -> parseFirefoxVpn(normalized)
             "riseupvpn" -> parseRiseupVpn(normalized)
             "serverless", "iran-serverless", "domainfronting", "df" -> parseServerless(normalized, scheme)
@@ -863,21 +878,6 @@ object ConfigParser {
         )
     }
 
-    private fun parseOperaVpn(uri: String): ParsedConfig {
-        val parts = splitUriParts(uri, 443)
-        val region = (parts.params["region"] ?: "EU").uppercase()
-        return ParsedConfig(
-            protocol = "operavpn",
-            name = parts.remark.ifBlank { "Opera Free VPN ($region)" },
-            server = parts.host.ifBlank { "auto" },
-            port = parts.port.takeIf { it in 1..65535 } ?: 443,
-            uuid = decodeUrl(parts.userInfo).ifBlank { "auto" },
-            spiderX = region,
-            sni = parts.params["sni"].orEmpty(),
-            allowInsecure = parts.params["frag"] != "0"
-        )
-    }
-
     private fun parseFirefoxVpn(uri: String): ParsedConfig {
         val parts = splitUriParts(uri, 2499)
         val p = parts.params
@@ -917,7 +917,8 @@ object ConfigParser {
             host = p["doh"] ?: p["host"] ?: "",
             mode = p["mode"] ?: "tlshello",
             path = p["length"] ?: "10-20",
-            serviceName = p["interval"] ?: "10-20"
+            serviceName = p["interval"] ?: "10-20",
+            dialMode = (p["engine"] ?: "").trim().lowercase()
         )
     }
 
@@ -985,7 +986,8 @@ object ConfigParser {
             else -> "IPv4"
         }
 
-        val country = (p["country"] ?: p["region"] ?: "DE").trim().uppercase().take(2)
+        val rawCountry = (p["country"] ?: p["region"] ?: "DE").trim().uppercase()
+        val country = if (rawCountry == "AUTO" || rawCountry == "ALL" || rawCountry == "BEST") "AL" else rawCountry.take(2)
         val defaultPsi = when (scheme) {
             "psiphon-only" -> "psiphon-only"
             "warp-psiphon", "psiphon", "cfon", "oblivion" -> "masque-psiphon"

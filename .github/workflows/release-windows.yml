@@ -24,14 +24,25 @@ jobs:
           cache: gradle
 
       - name: Run Unit & Schema Verification Tests
-        run: .\gradlew.bat test --tests "com.keepconnect.pro.KeepConnectVerificationTest.testAllProtocolParsers" --tests "com.keepconnect.pro.KeepConnectVerificationTest.testXrayAndSingBox112SchemaGeneration" --no-daemon
+        run: .\gradlew.bat test --tests "com.keepconnect.pro.KeepConnectVerificationTest.testAllProtocolParsers" --tests "com.keepconnect.pro.KeepConnectVerificationTest.testXrayAndSingBox112SchemaGeneration" --tests "com.keepconnect.pro.KeepConnectVerificationTest.testGameBoosterPerProcessSingBoxConfig" --tests "com.keepconnect.pro.KeepConnectVerificationTest.testV120FreeHubsBellCloseAndInstallerUpgrade" --no-daemon
 
-      - name: Build Windows x64 Distributable & Setup EXE
-        run: .\gradlew.bat createDistributable packageExe --no-daemon
+      - name: Build Windows x64 Distributable App-Image & Prepare WiX
+        run: .\gradlew.bat createDistributable unzipWix --no-daemon
+
+      - name: Build Windows Setup EXE (Auto-Uninstall & Same-Version Upgrade)
+        shell: pwsh
+        run: .\scripts\build_windows_setup.ps1 -Version 1.2.0
 
       - name: Package Multi-Arch ZIP Archives (Desktop, x64, x86, ARM64)
         shell: pwsh
         run: .\scripts\package_github_release.ps1 -SkipGpgSign
+
+      - name: Copy Repository Public Signing Key into Release Bundle
+        shell: pwsh
+        run: |
+          if (Test-Path "public-key.asc") {
+            Copy-Item "public-key.asc" "dist\release-v1.2.0\public-key.asc" -Force
+          }
 
       - name: Import GPG Key & Sign Release Artifacts (when GPG_PRIVATE_KEY secret is configured)
         shell: pwsh

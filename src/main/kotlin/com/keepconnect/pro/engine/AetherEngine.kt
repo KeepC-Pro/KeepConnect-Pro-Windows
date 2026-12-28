@@ -794,6 +794,7 @@ object AetherEngine {
         val psiMode = when (parsed.aetherPsiphonTransport.trim().lowercase()) {
             "cdn", "meek", "fronted-meek" -> "cdn"
             "direct", "ssh", "ossh" -> "direct"
+            "conduit", "inproxy", "relay" -> "auto"
             else -> "auto"
         }
         args.addAll(listOf("--psiphon-mode", psiMode))
@@ -810,7 +811,7 @@ object AetherEngine {
         if (parsed.aetherPsiphonCdnSni.isNotBlank()) args.addAll(listOf("--psiphon-cdn-sni", parsed.aetherPsiphonCdnSni.trim()))
         if (includeRegion) {
             val cc = parsed.spiderX.trim().uppercase()
-            if (cc.length == 2 && cc != "AL") args.addAll(listOf("--psiphon-region", cc))
+            if (cc.length == 2 && cc != "AL" && cc != "XX") args.addAll(listOf("--psiphon-region", cc))
         }
         if (parsed.aetherPsiphonBundled) {
             unpackBundledPsiphonServerList()?.let { f ->

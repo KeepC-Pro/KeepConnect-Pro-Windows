@@ -48,7 +48,7 @@ object SingBoxConfigGenerator {
 
     /**
      * Two-Core Wintun TUN Sidecar Generator (identical to modern Windows desktop TUN architecture):
-     * Keeps Xray-core (or Aether / FirefoxVPN / OperaVPN / DNS Tunnel) as the primary proxy core on 127.0.0.1:socksPort
+     * Keeps Xray-core (or Aether / Psiphon / FirefoxVPN / DNS Tunnel) as the primary proxy core on 127.0.0.1:socksPort
      * so 100% of Xray features (VLESS mlkem768x25519plus encryption, XHTTP, HTTPUpgrade, Reality, Fragment, Mux, FinalMask)
      * work natively, while Sing-box acts purely as a high-speed Wintun TUN -> local SOCKS5 bridge with:
      * - `process_name` anti-loop bypass BEFORE `hijack-dns` (prevents Xray's own traffic from looping back into TUN!)

@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -96,6 +98,7 @@ import com.keepconnect.pro.model.DesktopTab
 import com.keepconnect.pro.model.ThemeMode
 import com.keepconnect.pro.platform.AppLogger
 import com.keepconnect.pro.platform.AppPaths
+import com.keepconnect.pro.platform.DesktopPrefs
 import com.keepconnect.pro.platform.WindowsSystemIntegration
 import com.keepconnect.pro.storage.AppRepository
 import com.keepconnect.pro.ui.components.AetherBrandIcon
@@ -196,9 +199,20 @@ fun main(args: Array<String>) {
                         val srv = AppRepository.servers.value.firstOrNull { it.id == srvId }
                         if (srv != null) TunnelOrchestrator.connect(srv)
                     }
-                    pending.startsWith("game_boost:") -> {
+                    pending == "game_boost_tab" -> {
                         activeTab = DesktopTab.GAME_BOOSTER
-                        DesktopToastManager.show("Game Booster TUN ready ✓")
+                        DesktopToastManager.show("Game Booster Admin mode ready ✓")
+                    }
+                    pending.startsWith("game_boost:") -> {
+                        val srvId = pending.removePrefix("game_boost:").trim()
+                        activeTab = DesktopTab.GAME_BOOSTER
+                        val srv = AppRepository.servers.value.firstOrNull { it.id == srvId } ?: AppRepository.getSelectedServer()
+                        val procs = com.keepconnect.pro.engine.GamePingBoosterEngine.getSelectedProcessNames()
+                        if (srv != null && procs.isNotEmpty()) {
+                            TunnelOrchestrator.connectGameBoosterSplitTun(srv, procs)
+                        } else {
+                            DesktopToastManager.show("Game Booster TUN ready ✓")
+                        }
                     }
                     pending == "start_sni" -> {
                         activeTab = DesktopTab.SNI_SPOOFING
@@ -271,7 +285,18 @@ fun main(args: Array<String>) {
             val isEffectivelyMinimized = windowState.isMinimized || isAwtMinimized
             Window(
                 onCloseRequest = {
-                    showCloseConfirmDialog = true
+                    val skipPrompt = DesktopPrefs.getBoolean("close_confirm_skip", false)
+                    if (skipPrompt) {
+                        val action = DesktopPrefs.getString("close_default_action", if (settings.minimizeToTray) "TRAY" else "EXIT")
+                        if (action.equals("EXIT", ignoreCase = true)) {
+                            TunnelOrchestrator.shutdownSynchronouslyOnExit()
+                            exitApplication()
+                        } else {
+                            isWindowOpen = false
+                        }
+                    } else {
+                        showCloseConfirmDialog = true
+                    }
                 },
                 state = windowState,
                 title = when {
@@ -402,6 +427,7 @@ fun main(args: Array<String>) {
                         if (showCloseConfirmDialog) {
                             val pDialog = LocalKeepPalette.current
                             val connectedNow = live.status == ConnectionStatus.CONNECTED
+                            var dontAskAgain by remember { mutableStateOf(false) }
                             AlertDialog(
                                 onDismissRequest = { showCloseConfirmDialog = false },
                                 title = {
@@ -424,7 +450,7 @@ fun main(args: Array<String>) {
                                     }
                                 },
                                 text = {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Text(
                                             text = if (connectedNow) {
                                                 tr(
@@ -439,6 +465,28 @@ fun main(args: Array<String>) {
                                             },
                                             fontSize = 12.5.sp
                                         )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .clickable { dontAskAgain = !dontAskAgain }
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Checkbox(
+                                                checked = dontAskAgain,
+                                                onCheckedChange = { dontAskAgain = it },
+                                                colors = CheckboxDefaults.colors(checkedColor = pDialog.accentCyan),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = tr("دیگر پرسیده نشود (این انتخاب ذخیره شود)", "Don't ask again (remember my choice)"),
+                                                color = pDialog.textMuted,
+                                                fontSize = 11.8.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                             SculptedButton(
                                                 text = tr("انتقال به Tray", "Minimize to Tray"),
@@ -447,6 +495,10 @@ fun main(args: Array<String>) {
                                                 colorEnd = Color(0xFF0284C7),
                                                 modifier = Modifier.weight(1f),
                                                 onClick = {
+                                                    if (dontAskAgain) {
+                                                        DesktopPrefs.putBoolean("close_confirm_skip", true)
+                                                        DesktopPrefs.putString("close_default_action", "TRAY")
+                                                    }
                                                     showCloseConfirmDialog = false
                                                     isWindowOpen = false
                                                 }
@@ -458,6 +510,10 @@ fun main(args: Array<String>) {
                                                 colorEnd = Color(0xFFB91C1C),
                                                 modifier = Modifier.weight(1f),
                                                 onClick = {
+                                                    if (dontAskAgain) {
+                                                        DesktopPrefs.putBoolean("close_confirm_skip", true)
+                                                        DesktopPrefs.putString("close_default_action", "EXIT")
+                                                    }
                                                     showCloseConfirmDialog = false
                                                     TunnelOrchestrator.shutdownSynchronouslyOnExit()
                                                     exitApplication()
@@ -511,31 +567,23 @@ private fun DesktopNavigationSidebar(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Brand Header with 3D Crystal 'K' App Logo framed right next to KeepConnect Pro
+            // Clean Borderless Brand Header (No card box or background behind KeepConnect Pro)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(p.wellBg)
-                    .border(0.9.dp, p.accentCyan.copy(alpha = 0.38f), RoundedCornerShape(13.dp))
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(p.cardBottom)
-                        .border(0.9.dp, p.accentCyan.copy(alpha = 0.5f), RoundedCornerShape(11.dp))
-                        .padding(2.dp)
+                    modifier = Modifier.size(38.dp)
                 ) {
                     if (appIconPainter != null) {
                         Image(
                             painter = appIconPainter,
                             contentDescription = "KeepConnect Pro Logo",
-                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp))
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
                         )
                     } else {
                         MiniFlowerLogo(modifier = Modifier.size(34.dp))
@@ -545,7 +593,7 @@ private fun DesktopNavigationSidebar(
                     Text(
                         text = "KeepConnect Pro",
                         color = p.textPrimary,
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Black,
                         maxLines = 1
                     )
@@ -711,49 +759,123 @@ private fun DesktopNavigationSidebar(
             )
         }
 
-        // Bottom Live Status Pill + Quick Theme & Language Toggles
+        // Modern Redesigned Live Connection Status Card + Quick Theme & Language Toggles
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val connected = live.status == ConnectionStatus.CONNECTED
-            Row(
+            val connecting = live.status == ConnectionStatus.CONNECTING || live.status == ConnectionStatus.DISCONNECTING
+            val hasError = live.status == ConnectionStatus.ERROR
+            val statusColor = when {
+                connected -> p.emerald
+                connecting -> p.accentGold
+                hasError -> p.danger
+                else -> p.textMuted
+            }
+            val effectiveMode = if (connected || connecting) live.activeMode else settings.connectionMode
+            val modeBadgeText = when (effectiveMode) {
+                ConnectionMode.TUN_VPN -> tr("Full TUN", "Full TUN")
+                ConnectionMode.SYSTEM_PROXY -> tr("System Proxy", "System Proxy")
+                ConnectionMode.PROXY_ONLY -> tr("Local Proxy", "Local Proxy")
+            }
+            val modeBadgeColor = when (effectiveMode) {
+                ConnectionMode.TUN_VPN -> p.accentAmethyst
+                ConnectionMode.SYSTEM_PROXY -> p.accentCyan
+                ConnectionMode.PROXY_ONLY -> p.accentGold
+            }
+            val statusHeadline = when {
+                connected -> tr("متصل", "Connected")
+                connecting -> tr("در حال اتصال...", "Connecting...")
+                hasError -> tr("خطا در اتصال", "Error")
+                else -> tr("آفلاین", "Disconnected")
+            }
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (connected) p.emerald.copy(alpha = 0.14f) else p.wellBg)
-                    .border(0.9.dp, if (connected) p.emerald.copy(0.65f) else p.cardBorder.copy(0.5f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                statusColor.copy(alpha = if (connected) 0.16f else 0.08f),
+                                p.wellBg.copy(alpha = 0.92f)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = if (connected) p.emerald.copy(alpha = 0.62f) else p.cardBorder.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    .clickable { onSelectTab(DesktopTab.DASHBOARD) }
+                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(15.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(14.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clip(CircleShape)
+                                    .background(statusColor.copy(alpha = if (connected || connecting) 0.30f else 0.14f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(statusColor)
+                            )
+                        }
+                        Text(
+                            text = statusHeadline,
+                            color = if (connected) p.emerald else if (connecting) p.accentGold else if (hasError) p.danger else p.textPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
                     Box(
                         modifier = Modifier
-                            .size(15.dp)
-                            .clip(CircleShape)
-                            .background((if (connected) p.emerald else p.textMuted).copy(alpha = if (connected) 0.28f else 0.16f))
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(if (connected) p.emerald else p.textMuted)
-                    )
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(modeBadgeColor.copy(alpha = 0.16f))
+                            .border(0.75.dp, modeBadgeColor.copy(alpha = 0.50f), RoundedCornerShape(7.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = modeBadgeText,
+                            color = modeBadgeColor,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = if (connected) live.activeEngineName else tr("آفلاین", "Offline"),
-                        color = if (connected) p.emerald else p.textMuted,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = live.activeMode.key,
+                        text = if (connected) live.activeEngineName else tr("آماده اتصال", "Ready to connect"),
                         color = p.textMuted,
-                        fontSize = 10.sp
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
                     )
+                    if (connected && live.liveLatencyMs > 0) {
+                        Text(
+                            text = "${live.liveLatencyMs} ms",
+                            color = if (live.liveLatencyMs < 300) p.emerald else p.accentGold,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 
@@ -788,7 +910,10 @@ private fun DesktopNavigationSidebar(
 
     if (showPushDialog) {
         AlertDialog(
-            onDismissRequest = { showPushDialog = false },
+            onDismissRequest = {
+                WindowsPushNotificationManager.dismissCheckedNotifications()
+                showPushDialog = false
+            },
             title = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -805,11 +930,15 @@ private fun DesktopNavigationSidebar(
                                 isRefreshingPush = true
                                 scope.launch {
                                     val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                                    val res = WindowsPushNotificationManager.pollNow(port, settings.language == AppLanguage.FA)
-                                    WindowsPushNotificationManager.markAllAsRead()
+                                    val isFaNow = settings.language == AppLanguage.FA
+                                    val res = WindowsPushNotificationManager.pollNow(port, isFaNow)
                                     isRefreshingPush = false
                                     DesktopToastManager.show(
-                                        if (res.isNotEmpty()) "Synced ${res.size} new notification(s)" else "Notifications checked"
+                                        if (res.isNotEmpty()) {
+                                            if (isFaNow) "${res.size} اعلان جدید دریافت شد" else "Received ${res.size} new notification(s)"
+                                        } else {
+                                            if (isFaNow) "اعلان جدیدی وجود ندارد" else "No new notifications"
+                                        }
                                     )
                                 }
                             }
@@ -827,7 +956,7 @@ private fun DesktopNavigationSidebar(
                 ) {
                     if (pushMessages.isEmpty()) {
                         Text(
-                            text = tr("هنوز اعلانی دریافت نشده است. روی دکمه بروزرسانی کلیک کنید.", "No announcements yet. Click Refresh to check Worker."),
+                            text = tr("اعلان جدیدی وجود ندارد. تمام پیام‌ها بررسی شده‌اند.", "No new notifications. You're all caught up!"),
                             color = p.textMuted,
                             fontSize = 12.sp
                         )
@@ -862,7 +991,10 @@ private fun DesktopNavigationSidebar(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPushDialog = false }) { Text(tr("بستن", "Close")) }
+                TextButton(onClick = {
+                    WindowsPushNotificationManager.dismissCheckedNotifications()
+                    showPushDialog = false
+                }) { Text(tr("متوجه شدم و بستن", "Got it & Close")) }
             }
         )
     }
