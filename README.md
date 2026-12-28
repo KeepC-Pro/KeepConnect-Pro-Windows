@@ -24,15 +24,11 @@
 
 ---
 
-## Screenshots
+## Screenshot
 
-| Connect Hub (Dashboard) | Free Finder & Built-In VPNs |
-| :---: | :---: |
-| ![Connect Hub Dashboard](docs/screenshots/dashboard.png) | ![Free Finder and Built-in VPNs](docs/screenshots/free-hub.png) |
-
-| KeepPing Game Booster & Telemetry HUD | Servers & Subscriptions Manager |
-| :---: | :---: |
-| ![KeepPing Game Booster](docs/screenshots/game-booster.png) | ![Servers and Subscriptions](docs/screenshots/servers.png) |
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="KeepConnect Pro Windows Desktop Dashboard" width="900" />
+</p>
 
 ---
 
