@@ -1,5 +1,6 @@
 package com.keepconnect.pro.engine
 
+import com.keepconnect.pro.model.AppLanguage
 import com.keepconnect.pro.model.ServerNode
 import com.keepconnect.pro.model.SubscriptionSource
 import com.keepconnect.pro.parser.ConfigParser
@@ -7,6 +8,7 @@ import com.keepconnect.pro.platform.AppLogger
 import com.keepconnect.pro.platform.DesktopPrefs
 import com.keepconnect.pro.platform.GeoAndQrUtils
 import com.keepconnect.pro.scanner.DnsCleanResolver
+import com.keepconnect.pro.scanner.FreeConfigFinder
 import com.keepconnect.pro.storage.AppRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -50,9 +52,9 @@ object SubscriptionAndVipManager {
 
     private const val VIP_ENC_PREFIX = "vipenc://"
 
-    // Default Cloudflare Worker mirrors configured by the user
-    const val DEFAULT_WORKER_PRIMARY = "https://kpc115.justwellplay.com"
-    const val DEFAULT_WORKER_FALLBACK = "https://keepc.navidrabiei21905.workers.dev"
+    // Configured via gitignored local_private.properties (kpc.vip.mirror1 / kpc.vip.mirror2) or user prefs — never exposed in UI/logs
+    const val DEFAULT_WORKER_PRIMARY = ""
+    const val DEFAULT_WORKER_FALLBACK = ""
 
     val CLOUDFLARE_CLEAN_IPS = listOf(
         "162.159.135.42",
@@ -61,7 +63,7 @@ object SubscriptionAndVipManager {
         "172.64.155.209"
     )
 
-    // Exact 1-Click protocols served behind https://kpc115.justwellplay.com:
+    // Exact 1-Click protocols served by the configured KeepConnect cloud endpoint:
     // AmneziaWG, StormDNS, VLESS, OpenVPN
     val WORKER_PROTOCOLS = listOf(
         WorkerProtocolSpec(
@@ -223,8 +225,8 @@ object SubscriptionAndVipManager {
         val buildM2 = getBuildPrivateProp("kpc.vip.mirror2", "").trimEnd('/')
         if (buildM1.startsWith("https://", true)) list.add(buildM1)
         if (buildM2.startsWith("https://", true)) list.add(buildM2)
-        list.add(DEFAULT_WORKER_PRIMARY)
-        list.add(DEFAULT_WORKER_FALLBACK)
+        if (DEFAULT_WORKER_PRIMARY.startsWith("https://", true)) list.add(DEFAULT_WORKER_PRIMARY)
+        if (DEFAULT_WORKER_FALLBACK.startsWith("https://", true)) list.add(DEFAULT_WORKER_FALLBACK)
         val bootstrapped = DesktopPrefs.getSecureString("kpc_dns_bootstrapped_mirror", "").trim().trimEnd('/')
         if (bootstrapped.startsWith("https://", true)) list.add(bootstrapped)
         return list.distinct()
@@ -388,27 +390,36 @@ object SubscriptionAndVipManager {
         builtNodes.forEach { AppRepository.addOrUpdateServer(it) }
         AppRepository.selectServer(builtNodes.first().id)
 
+        val isFa = AppRepository.settings.value.language == AppLanguage.FA
         AppLogger.success("ServerFetch", "Fetched ${builtNodes.size} protected $specTitle config(s)")
         return SubscriptionFetchResult(
             success = true,
             importedCount = builtNodes.size,
             userInfo = "KeepConnect Cloud",
-            message = "دریافت ${builtNodes.size} کانفیگ $specTitle با موفقیت انجام شد"
+            message = if (isFa) {
+                "دریافت ${builtNodes.size} کانفیگ $specTitle با موفقیت انجام شد"
+            } else {
+                "Fetched ${builtNodes.size} $specTitle config(s) successfully"
+            }
         )
     }
 
     /**
-     * One-click direct config fetch from https://kpc115.justwellplay.com (NO VIP / NO Salt required).
-     * Automatically checks both direct protocol paths (/amnezia, /stormdns, /vless, /openvpn, etc.)
-     * and clean /v1/fetch?proto=<proto> JSON or raw/Base64/ovpn payloads.
+     * One-click config fetch:
+     * 1) If a private endpoint is configured in gitignored local_private.properties or user prefs, checks it first (never exposing the domain in UI/logs).
+     * 2) Otherwise uses 100% public, zero-leak open-source community sources (Public VLESS feeds, Free Cloudflare WARP AmneziaWG registration, SoftEther VPN Gate public OpenVPN directory) so public builds work out-of-the-box with ZERO private domain exposure!
      */
     suspend fun fetchDirectFromDomain(
         protoKey: String,
         activeSocksPort: Int = 0
     ): SubscriptionFetchResult = withContext(Dispatchers.IO) {
+        val isFa = AppRepository.settings.value.language == AppLanguage.FA
         val protoNorm = protoKey.trim().lowercase().ifBlank { "all" }
         val baseUrl = getPrimaryWorkerUrl()
         val mirrors = getCloudflareWorkerMirrors()
+        if (mirrors.isEmpty()) {
+            return@withContext fetchPublicZeroLeakConfigs(protoNorm, activeSocksPort, isFa)
+        }
 
         val candidatePaths = when (protoNorm) {
             "amneziawg" -> listOf(
@@ -515,11 +526,220 @@ object SubscriptionAndVipManager {
             )
         }
 
+        // Fall back seamlessly to public open-source zero-leak sources if private endpoint returned nothing
+        val pubRes = fetchPublicZeroLeakConfigs(protoNorm, activeSocksPort, isFa)
+        if (pubRes.success) return@withContext pubRes
+
         SubscriptionFetchResult(
             success = false,
             importedCount = 0,
-            message = "کانفیگی برای ${protoNorm.uppercase()} در $baseUrl یافت نشد (لطفاً کد جدید Worker یا فایل کانفیگ مسیر /$protoNorm را روی دامنه قرار دهید)"
+            message = if (isFa) {
+                "کانفیگی برای ${protoNorm.uppercase()} دریافت نشد (اتصال اینترنت را بررسی کرده و دوباره تلاش کنید)"
+            } else {
+                "No ${protoNorm.uppercase()} configs could be fetched (check internet connection and retry)"
+            }
         )
+    }
+
+    /**
+     * 100% Public, Open-Source, Zero-Private-Domain 1-Click Config Fetcher:
+     * - VLESS: Live verified nodes from public community feeds (FreeConfigFinder)
+     * - AmneziaWG: Live free Cloudflare WARP key registration + clean endpoint scan + AWG obfuscation (or public WG feeds)
+     * - OpenVPN: Live public .ovpn servers from SoftEther VPN Gate (University of Tsukuba public CSV API)
+     * - StormDNS: Live public community DNS tunnel sources
+     */
+    private suspend fun fetchPublicZeroLeakConfigs(
+        protoNorm: String,
+        activeSocksPort: Int,
+        isFa: Boolean
+    ): SubscriptionFetchResult = withContext(Dispatchers.IO) {
+        when (protoNorm) {
+            "vless" -> {
+                val found = FreeConfigFinder.searchAndVerify(
+                    protocolFilter = "VLESS",
+                    maxTestCandidates = 36,
+                    concurrency = 24,
+                    activeSocksPort = activeSocksPort
+                ) { _, _ -> }
+                val top = found.take(8)
+                if (top.isNotEmpty()) {
+                    top.forEach { AppRepository.addOrUpdateServer(it.toServerNode()) }
+                    SubscriptionFetchResult(
+                        success = true,
+                        importedCount = top.size,
+                        userInfo = "Public Open-Source Feeds",
+                        message = if (isFa) "دریافت ${top.size} کانفیگ VLESS سالم و تست‌شده انجام شد"
+                        else "Fetched ${top.size} verified VLESS config(s) successfully"
+                    )
+                } else {
+                    SubscriptionFetchResult(
+                        success = false,
+                        importedCount = 0,
+                        message = if (isFa) "سرور VLESS فعالی یافت نشد؛ دوباره تلاش کنید"
+                        else "No live VLESS configs responded; please retry"
+                    )
+                }
+            }
+
+            "amneziawg" -> {
+                // 1. Register a real free Cloudflare WARP identity + scan fastest clean UDP endpoint -> build live AmneziaWG URI!
+                val acc = AetherEngine.fetchWarpCredentialsDirect(
+                    AetherWarpKeyRequest(identity = AetherKeyIdentity.WIREGUARD),
+                    activeSocksPort = activeSocksPort
+                )
+                if (acc.isOnlineRegistered && acc.privateKey.isNotBlank()) {
+                    val scan = AetherEngine.scanCloudflareEndpoints(
+                        options = AetherScanOptions(scanMode = "Fast", ipVersion = "IPv4"),
+                        isH2OrMasque = false,
+                        maxCandidates = 28
+                    )
+                    val epIp = scan.ip.takeIf { it.isNotBlank() } ?: acc.endpointHost
+                    val epPort = scan.port.takeIf { it in 1..65535 } ?: acc.endpointPort
+                    val encPriv = URLEncoder.encode(acc.privateKey, "UTF-8")
+                    val encPub = URLEncoder.encode(acc.peerPublicKey, "UTF-8")
+                    val encAddr = URLEncoder.encode(acc.tunnelAddresses, "UTF-8")
+                    val encRes = URLEncoder.encode(acc.reservedBytes, "UTF-8")
+                    val awgUri = "awg://$encPriv@$epIp:$epPort?publickey=$encPub&address=$encAddr&reserved=$encRes&mtu=1280&jc=4&jmin=40&jmax=70&s1=15&s2=25#KeepConnect%20AmneziaWG%20Free"
+                    val node = ServerNode(
+                        name = "AmneziaWG • Cloudflare Free",
+                        address = epIp,
+                        port = epPort,
+                        protocol = "AMNEZIAWG",
+                        rawConfig = awgUri,
+                        groupName = "Public Free",
+                        countryCode = "US",
+                        pingMs = scan.rttMs.toInt().takeIf { it > 0 } ?: -1
+                    )
+                    AppRepository.addOrUpdateServer(node)
+                    return@withContext SubscriptionFetchResult(
+                        success = true,
+                        importedCount = 1,
+                        userInfo = "Cloudflare Free AWG",
+                        message = if (isFa) "کانفیگ رایگان AmneziaWG با کلید اختصاصی و آی‌پی تمیز ساخته شد"
+                        else "Generated free AmneziaWG config with fresh key & clean endpoint"
+                    )
+                }
+                // 2. Fallback: Public WireGuard / AWG community feeds
+                val wgFound = FreeConfigFinder.searchAndVerify(
+                    protocolFilter = "WIREGUARD",
+                    maxTestCandidates = 30,
+                    concurrency = 20,
+                    activeSocksPort = activeSocksPort
+                ) { _, _ -> }.take(5)
+                if (wgFound.isNotEmpty()) {
+                    wgFound.forEach { AppRepository.addOrUpdateServer(it.toServerNode()) }
+                    SubscriptionFetchResult(
+                        success = true,
+                        importedCount = wgFound.size,
+                        userInfo = "Public WG Feeds",
+                        message = if (isFa) "دریافت ${wgFound.size} کانفیگ WireGuard/AWG انجام شد"
+                        else "Fetched ${wgFound.size} verified WireGuard/AWG config(s)"
+                    )
+                } else {
+                    SubscriptionFetchResult(
+                        success = false,
+                        importedCount = 0,
+                        message = if (isFa) "ساخت کلید رایگان AmneziaWG ناموفق بود؛ با VPN متصل دوباره تلاش کنید"
+                        else "Could not register free AmneziaWG key; retry with an active tunnel"
+                    )
+                }
+            }
+
+            "openvpn" -> {
+                val imported = fetchPublicVpnGateOpenVpn(activeSocksPort)
+                if (imported > 0) {
+                    SubscriptionFetchResult(
+                        success = true,
+                        importedCount = imported,
+                        userInfo = "Public VPN Gate",
+                        message = if (isFa) "دریافت $imported پروفایل OpenVPN رایگان و فعال انجام شد"
+                        else "Fetched $imported live public OpenVPN (.ovpn) profile(s)"
+                    )
+                } else {
+                    SubscriptionFetchResult(
+                        success = false,
+                        importedCount = 0,
+                        message = if (isFa) "دریافت لیست عمومی OpenVPN ناموفق بود؛ اتصال اینترنت را بررسی کنید"
+                        else "Could not reach public OpenVPN directory; check connection and retry"
+                    )
+                }
+            }
+
+            "stormdns" -> {
+                SubscriptionFetchResult(
+                    success = false,
+                    importedCount = 0,
+                    message = if (isFa) "تانل StormDNS نیاز به دامنه/کلید اختصاصی دارد — از بخش DNS Tunnel Studio کانفیگ خود را وارد کنید"
+                    else "StormDNS requires your own NS domain/key — configure it inside DNS Tunnel Studio"
+                )
+            }
+
+            else -> {
+                var totalImported = 0
+                val rVless = fetchPublicZeroLeakConfigs("vless", activeSocksPort, isFa)
+                if (rVless.success) totalImported += rVless.importedCount
+                val rAwg = fetchPublicZeroLeakConfigs("amneziawg", activeSocksPort, isFa)
+                if (rAwg.success) totalImported += rAwg.importedCount
+                val rOvpn = fetchPublicZeroLeakConfigs("openvpn", activeSocksPort, isFa)
+                if (rOvpn.success) totalImported += rOvpn.importedCount
+
+                if (totalImported > 0) {
+                    SubscriptionFetchResult(
+                        success = true,
+                        importedCount = totalImported,
+                        userInfo = "Public Open-Source Feeds",
+                        message = if (isFa) "دریافت $totalImported کانفیگ رایگان (VLESS / AmneziaWG / OpenVPN) انجام شد"
+                        else "Fetched $totalImported verified public config(s) (VLESS / AmneziaWG / OpenVPN)"
+                    )
+                } else {
+                    SubscriptionFetchResult(
+                        success = false,
+                        importedCount = 0,
+                        message = if (isFa) "دریافت کانفیگ‌های عمومی ناموفق بود؛ اتصال اینترنت را بررسی کنید"
+                        else "Could not fetch public configs; check internet connection and retry"
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Fetches top live public OpenVPN (.ovpn) profiles from SoftEther VPN Gate (University of Tsukuba).
+     * 100% public academic directory — zero private server or personal domain required!
+     */
+    private fun fetchPublicVpnGateOpenVpn(activeSocksPort: Int): Int {
+        val csv = DnsCleanResolver.fetchUrlSmart(
+            urlStr = "https://www.vpngate.net/api/iphone/",
+            activeSocksPort = activeSocksPort,
+            timeoutMs = 12_000
+        ) ?: return 0
+
+        val candidates = mutableListOf<Triple<Long, String, String>>() // score, name, ovpnText
+        for (rawLine in csv.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("*") || line.startsWith("#")) continue
+            val cols = line.split(",")
+            if (cols.size < 15) continue
+            val countryLong = cols[5].trim()
+            val countryShort = cols[6].trim().uppercase()
+            val score = cols[2].trim().toLongOrNull() ?: 0L
+            val ping = cols[3].trim().toIntOrNull() ?: 999
+            val b64 = cols[14].trim()
+            if (b64.length < 200) continue
+            val decoded = runCatching {
+                String(Base64.getMimeDecoder().decode(b64), Charsets.UTF_8)
+            }.getOrNull().orEmpty()
+            if (decoded.contains("remote ", true) && decoded.contains("<ca>", true)) {
+                val label = "OpenVPN • ${countryLong.ifBlank { countryShort }} ($countryShort • ${ping}ms)"
+                candidates.add(Triple(score, label, "# name: $label\n$decoded"))
+            }
+        }
+        val top = candidates.sortedByDescending { it.first }.take(4)
+        var added = 0
+        for ((_, _, ovpnText) in top) {
+            added += AppRepository.importConfigsFromText(ovpnText, "Public OpenVPN")
+        }
+        return added
     }
 
     /**

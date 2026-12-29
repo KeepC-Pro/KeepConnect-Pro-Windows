@@ -63,6 +63,7 @@ enum class DesktopTab {
     OPENVPN,
     SNI_SPOOFING,
     GAME_BOOSTER,
+    IDENTITY_CLOAK,
     SPEED_TEST,
     SCANNERS,
     SETTINGS,
@@ -97,7 +98,7 @@ data class ServerNode(
             groupName.equals("FreeFinder", ignoreCase = true) ||
             groupName.equals("Free Finder", ignoreCase = true) ||
             groupName.startsWith("KeepConnect •", ignoreCase = true) ||
-            groupName.startsWith("kpc115", ignoreCase = true)
+            groupName.startsWith("Cloud Fetch", ignoreCase = true)
 }
 
 data class SubscriptionSource(

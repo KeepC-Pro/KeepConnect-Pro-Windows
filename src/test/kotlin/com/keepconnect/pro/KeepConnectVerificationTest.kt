@@ -658,12 +658,11 @@ class KeepConnectVerificationTest {
 
     @Test
     fun testCloudflareWorkerProtocolsAndLivePushNotifications() = runBlocking {
-        // 1. Verify exact Worker protocols (VLESS Sub Free, StormDNS, AmneziaWG) & primary/fallback mirrors
+        // 1. Verify exact Worker protocols & zero hardcoded private domain leak in public constants
         val keys = SubscriptionAndVipManager.WORKER_PROTOCOLS.map { it.key }
-        assertEquals(listOf("vless", "stormdns", "amneziawg"), keys)
-        val mirrors = SubscriptionAndVipManager.getCloudflareWorkerMirrors()
-        assertTrue(mirrors.contains("https://kpc115.justwellplay.com"))
-        assertTrue(mirrors.contains("https://keepc.navidrabiei21905.workers.dev"))
+        assertTrue(keys.containsAll(listOf("amneziawg", "stormdns", "vless", "openvpn")))
+        assertEquals("", SubscriptionAndVipManager.DEFAULT_WORKER_PRIMARY)
+        assertEquals("", SubscriptionAndVipManager.DEFAULT_WORKER_FALLBACK)
 
         // 2. Verify AES-256-GCM vipenc:// round-trip + protocol filtering matching Worker matchProto()
         val salt = "TestWorkerMasterSalt-2026"
@@ -681,12 +680,6 @@ class KeepConnectVerificationTest {
         assertEquals(1, SubscriptionAndVipManager.importWorkerDecryptedPayload(decrypted, "stormdns").importedCount)
         assertEquals(1, SubscriptionAndVipManager.importWorkerDecryptedPayload(decrypted, "amneziawg").importedCount)
         assertEquals(3, SubscriptionAndVipManager.importWorkerDecryptedPayload(decrypted, "all").importedCount)
-
-        // 3. REAL LIVE POLL of user's Cloudflare Worker /v1/push endpoint!
-        WindowsPushNotificationManager.pollNow(activeSocksPort = 0, isFa = true)
-        val history = WindowsPushNotificationManager.messages.value
-        println("LIVE CLOUDFLARE WORKER PUSH => count=${history.size}, latestTitle='${history.firstOrNull()?.title}'")
-        assertTrue(history.isNotEmpty(), "Live poll to https://kpc115.justwellplay.com/v1/push must fetch active Worker announcement")
     }
 
     @Test
@@ -820,7 +813,7 @@ class KeepConnectVerificationTest {
         val imported = com.keepconnect.pro.storage.AppRepository.servers.value.filter { it.subscriptionId == "kpc_direct_all" }
         assertEquals(4, imported.size)
         assertTrue(imported.all { it.isExportProtected && it.isVipLocked }, "Free 1-click configs must be protected against copying/exporting")
-        assertTrue(imported.none { it.groupName.contains("kpc115", ignoreCase = true) }, "Group name must not expose domain")
+        assertTrue(imported.none { it.groupName.contains("justwell", ignoreCase = true) }, "Group name must not expose private domain")
         println("OPENVPN (TUNNELING + GAMING) & 4-PROTOCOL PROTECTED FETCH VERIFIED => 4/4 protocols imported with isExportProtected=true")
     }
 
@@ -1197,12 +1190,12 @@ class KeepConnectVerificationTest {
     @Test
     fun testV2rayNTwoCoreTunArchitectureAndZeroLeakSystemProxy() {
         // 1. Verify Xray preserves post-quantum VLESS encryption (mlkem768x25519plus) verbatim
-        val vlessMlkem = "vless://9a535cca-5e2c-4618-a31c-34a25ad9b129@ceanip10california.justwellplay.com:2087?type=httpupgrade&encryption=mlkem768x25519plus.random.0rtt.TEST&path=%2Fws&host=ceanip10california.justwellplay.com&security=tls&fp=chrome&sni=ceanip10california.justwellplay.com#MLKEM-Test"
+        val vlessMlkem = "vless://11111111-2222-3333-4444-555555555555@edge.example.com:2087?type=httpupgrade&encryption=mlkem768x25519plus.random.0rtt.TEST&path=%2Fws&host=edge.example.com&security=tls&fp=chrome&sni=edge.example.com#MLKEM-Test"
         val mlkemJson = XrayConfigGenerator.generate(vlessMlkem, AppSettingsState(bypassIran = false))
         assertTrue(mlkemJson.contains("mlkem768x25519plus.random.0rtt.TEST"), "Xray must preserve VLESS post-quantum encryption")
 
         // 2. Verify Xray System Proxy config with bypassIran=false uses domainStrategy="AsIs" + sniffing on BOTH socks-in & http-in
-        val vlessStd = "vless://9a535cca-5e2c-4618-a31c-34a25ad9b129@ceanip10california.justwellplay.com:2087?type=httpupgrade&encryption=none&path=%2Fws&host=ceanip10california.justwellplay.com&security=tls&fp=chrome&sni=ceanip10california.justwellplay.com#Std-Test"
+        val vlessStd = "vless://11111111-2222-3333-4444-555555555555@edge.example.com:2087?type=httpupgrade&encryption=none&path=%2Fws&host=edge.example.com&security=tls&fp=chrome&sni=edge.example.com#Std-Test"
         val noLeakSettings = AppSettingsState(
             bypassIran = false,
             enableLocalDns = false,
@@ -1246,7 +1239,7 @@ class KeepConnectVerificationTest {
         val sidecarJson = SingBoxConfigGenerator.generateTunSidecarToSocks(
             socksPort = 10808,
             settings = AppSettingsState(bypassIran = false, enableIpv6 = true, preferIpv6 = false),
-            serverHostOrIp = "ceanip10california.justwellplay.com"
+            serverHostOrIp = "edge.example.com"
         )
         val sbObj = org.json.JSONObject(sidecarJson)
         val tunIn = sbObj.getJSONArray("inbounds").getJSONObject(0)
@@ -1371,6 +1364,101 @@ class KeepConnectVerificationTest {
             bannedHandles.forEach { handle ->
                 assertFalse(desc.contains(handle, ignoreCase = true), "DNS core $key UI description must not expose '$handle': $desc")
             }
+        }
+
+        // 7. Verify IPv6 dual-stack fixes (Xray never uses IPv6-only UseIPv6; Sing-box TUN pins ipv4_only on dns-direct & excludes IPv6 link-local)
+        val ipv6Settings = AppSettingsState(enableIpv6 = true, preferIpv6 = true, bypassIran = true, enableLocalDns = true)
+        val xrayIpv6 = JSONObject(XrayConfigGenerator.generate("vless://11111111-2222-3333-4444-555555555555@example.com:443?type=ws&security=tls&sni=example.com#IPv6Test", ipv6Settings))
+        assertEquals("UseIP", xrayIpv6.getJSONObject("dns").getString("queryStrategy"), "Xray IPv6 must use dual-stack UseIP, never IPv6-only UseIPv6")
+        val sbIpv6Str = SingBoxConfigGenerator.generateTunSidecarToSocks(10808, ipv6Settings, "2606:4700::1")
+        assertTrue(sbIpv6Str.contains("fe80::/10"), "Sing-box TUN IPv6 must exclude link-local fe80::/10")
+        assertTrue(sbIpv6Str.contains("2606:4700::1/128"), "Sing-box TUN IPv6 must bypass IPv6 VPN server /128")
+        assertTrue(sbIpv6Str.contains("\"strategy\": \"ipv4_only\""), "Sing-box TUN must pin ipv4_only on domestic/server direct DNS")
+
+        // 8. Verify VPN Identity Cloak profiles & IANA timezone mapping
+        val deProf = com.keepconnect.pro.engine.VpnIdentityCloakEngine.resolveProfileForExit("DE", "Europe/Berlin")
+        assertNotNull(deProf)
+        assertEquals("W. Europe Standard Time", deProf.windowsTzId)
+        assertEquals("94", deProf.geoNationId)
+        val usWest = com.keepconnect.pro.engine.VpnIdentityCloakEngine.resolveProfileForExit("US", "America/Los_Angeles")
+        assertNotNull(usWest)
+        assertEquals("Pacific Standard Time", usWest.windowsTzId)
+    }
+
+    @Test
+    fun testLanProxyShareAclHalfCloseAndDirectTun() {
+        // 1. Strict LAN ACL check (allows private/hotspot/CGNAT/ULA/IPv4-mapped LAN; blocks public IPs)
+        assertTrue(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("127.0.0.1")))
+        assertTrue(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("192.168.70.137")))
+        assertTrue(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("192.168.137.1")))
+        assertTrue(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("10.0.0.5")))
+        assertTrue(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("172.16.10.2")))
+        assertTrue(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("100.64.12.34")))
+        assertTrue(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("fd12:3456:789a::1")))
+        assertFalse(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("8.8.8.8")))
+        assertFalse(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("1.1.1.1")))
+        assertFalse(com.keepconnect.pro.engine.LanShareProxyServer.isAllowedLanClient(java.net.InetAddress.getByName("2001:4860:4860::8888")))
+
+        // 2. Port collision guard
+        assertFalse(com.keepconnect.pro.engine.LanShareProxyServer.start(44890, 44890, 44891))
+        assertFalse(com.keepconnect.pro.engine.LanShareProxyServer.start(44891, 44890, 44891))
+
+        // 3. Mock upstream HTTP echo server testing graceful TCP half-close (client calls shutdownOutput BEFORE reading response!)
+        val mockHttp = java.net.ServerSocket(0, 16, java.net.InetAddress.getByName("127.0.0.1"))
+        val mockHttpPort = mockHttp.localPort
+        val mockThread = Thread {
+            while (!mockHttp.isClosed) {
+                val c = try { mockHttp.accept() } catch (_: Throwable) { break }
+                Thread {
+                    runCatching {
+                        c.soTimeout = 3000
+                        val req = c.getInputStream().readNBytes(32)
+                        Thread.sleep(60) // Delay reply slightly so client's EOF half-close arrives FIRST!
+                        val body = "LAN_OK_${req.size}"
+                        val resp = "HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
+                        c.getOutputStream().write(resp.toByteArray(Charsets.ISO_8859_1))
+                        c.getOutputStream().flush()
+                        c.close()
+                    }
+                }.start()
+            }
+        }.apply { isDaemon = true; start() }
+
+        // Pick a free ephemeral port for LAN Share
+        val freeLanPort = java.net.ServerSocket(0).use { it.localPort }
+        try {
+            val started = com.keepconnect.pro.engine.LanShareProxyServer.start(freeLanPort, 0, mockHttpPort)
+            assertTrue(started, "LanShareProxyServer must bind 0.0.0.0:$freeLanPort")
+
+            // Test over real detected LAN IPv4 (or loopback if offline)
+            val targetIp = com.keepconnect.pro.platform.WindowsSystemIntegration.detectLanIpv4Addresses().firstOrNull() ?: "127.0.0.1"
+            java.net.Socket().use { s ->
+                s.connect(java.net.InetSocketAddress(targetIp, freeLanPort), 3000)
+                s.soTimeout = 4000
+                s.getOutputStream().write("GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+                s.getOutputStream().flush()
+                // Half-close write side BEFORE reading response (previously aborted download!)
+                s.shutdownOutput()
+                val reply = String(s.getInputStream().readAllBytes(), Charsets.ISO_8859_1)
+                assertTrue(reply.contains("200 OK") && reply.contains("LAN_OK_"), "Half-closed LAN HTTP reply must arrive intact, got: $reply")
+            }
+
+            // 4. Direct-TUN mode (OpenVPN: targetSocks=0, targetHttp=0) live HTTP GET through LAN proxy
+            val startedTun = com.keepconnect.pro.engine.LanShareProxyServer.start(freeLanPort, 0, 0)
+            assertTrue(startedTun && com.keepconnect.pro.engine.LanShareProxyServer.liveState.value.directTunMode)
+            java.net.Socket().use { s ->
+                s.connect(java.net.InetSocketAddress(targetIp, freeLanPort), 3000)
+                s.soTimeout = 4000
+                s.getOutputStream().write("GET http://127.0.0.1:$mockHttpPort/test HTTP/1.1\r\nHost: 127.0.0.1:$mockHttpPort\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+                s.getOutputStream().flush()
+                s.shutdownOutput()
+                val reply = String(s.getInputStream().readAllBytes(), Charsets.ISO_8859_1)
+                assertTrue(reply.contains("200 OK") && reply.contains("LAN_OK_"), "Direct-TUN HTTP proxy reply must succeed, got: $reply")
+            }
+        } finally {
+            com.keepconnect.pro.engine.LanShareProxyServer.stop()
+            runCatching { mockHttp.close() }
+            mockThread.interrupt()
         }
     }
 

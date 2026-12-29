@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lan
@@ -74,6 +75,7 @@ import com.keepconnect.pro.scanner.PingAndSpeedTester
 import com.keepconnect.pro.storage.AppRepository
 import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
+import com.keepconnect.pro.ui.components.DraggableHorizontalRow
 import com.keepconnect.pro.ui.components.FlowerOfLifeHeroMedallion
 import com.keepconnect.pro.ui.components.LiveTrafficAreaChart
 import com.keepconnect.pro.ui.components.ProConfigEditorDialog
@@ -340,11 +342,11 @@ fun DashboardScreen() {
 
                 Spacer(Modifier.height(14.dp))
 
-                // Connection Mode Selector Row
-                Row(
+                // Connection Mode Selector Row (Draggable Horizontal Scroll on Narrow Windows)
+                DraggableHorizontalRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = tr("حالت اتصال:", "Mode:"),
@@ -914,6 +916,24 @@ fun DashboardScreen() {
                                     contentDescription = "Fav",
                                     tint = if (node.isFavorite) p.accentGold else p.textMuted,
                                     modifier = Modifier.size(17.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    if (isActiveConnected) {
+                                        TunnelOrchestrator.disconnect()
+                                    }
+                                    AppRepository.deleteServer(node.id)
+                                    DesktopToastManager.show("Deleted ${node.name}")
+                                },
+                                modifier = Modifier.size(26.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "Delete Config",
+                                    tint = p.danger.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }

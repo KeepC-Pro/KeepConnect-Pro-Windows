@@ -51,6 +51,61 @@ object TrafficMeter {
             onCloseBoth()
         }
     }
+
+    /**
+     * Proper full-duplex TCP proxy relay with graceful half-close (`shutdownOutput()`).
+     * Never aborts the download response if the client closes its write side early (common in HTTP/1.1, curl, Android, iOS).
+     */
+    fun relayBidirectional(
+        client: Socket,
+        clientInput: InputStream,
+        upstream: Socket,
+        upstreamInput: InputStream,
+        exec: ExecutorService
+    ) {
+        val remaining = java.util.concurrent.atomic.AtomicInteger(2)
+        val finishOne: (Socket, Boolean) -> Unit = { targetToShutdown, hardError ->
+            if (hardError) {
+                runCatching { client.close() }
+                runCatching { upstream.close() }
+            } else {
+                runCatching {
+                    if (!targetToShutdown.isClosed && !targetToShutdown.isOutputShutdown) {
+                        targetToShutdown.shutdownOutput()
+                    }
+                }
+                if (remaining.decrementAndGet() <= 0) {
+                    runCatching { client.close() }
+                    runCatching { upstream.close() }
+                }
+            }
+        }
+
+        val pipe = { input: InputStream, output: OutputStream, isUpload: Boolean, dstSock: Socket ->
+            val buf = ByteArray(32 * 1024)
+            var errored = false
+            try {
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    output.write(buf, 0, n)
+                    output.flush()
+                    if (isUpload) recordUpload(n.toLong()) else recordDownload(n.toLong())
+                }
+            } catch (_: Throwable) {
+                errored = true
+            } finally {
+                finishOne(dstSock, errored)
+            }
+        }
+
+        val clientOut = client.getOutputStream()
+        val upstreamOut = upstream.getOutputStream()
+        exec.submit {
+            pipe(clientInput, upstreamOut, true, upstream)
+        }
+        pipe(upstreamInput, clientOut, false, client)
+    }
 }
 
 /**
@@ -106,96 +161,111 @@ class LocalHttpToSocksBridge(
     }
 
     private fun handleClient(client: Socket, exec: ExecutorService) {
-        var socks: Socket? = null
-        try {
-            client.tcpNoDelay = true
-            client.soTimeout = 30_000
-            val cIn = client.getInputStream()
-            val cOut = client.getOutputStream()
-
-            val headerBytes = readHttpHeader(cIn) ?: run {
-                client.close()
-                return
-            }
-            val headerText = String(headerBytes, Charsets.ISO_8859_1)
-            val firstLine = headerText.lineSequence().firstOrNull()?.trim().orEmpty()
-            val parts = firstLine.split(" ")
-            if (parts.size < 2) {
-                client.close()
-                return
-            }
-            val method = parts[0].uppercase()
-            val targetRaw = parts[1]
-
-            val destHost: String
-            val destPort: Int
-            var rewrittenPlainHttpRequest: ByteArray? = null
-
-            if (method == "CONNECT") {
-                destHost = targetRaw.substringBeforeLast(":").trim().removeSurrounding("[", "]")
-                destPort = targetRaw.substringAfterLast(":", "443").toIntOrNull() ?: 443
-            } else {
-                val uri = runCatching { URI(targetRaw) }.getOrNull()
-                val hostHeader = headerText.lineSequence()
-                    .firstOrNull { it.startsWith("Host:", ignoreCase = true) }
-                    ?.substringAfter(":")?.trim().orEmpty()
-                destHost = (uri?.host ?: hostHeader.substringBefore(":")).trim().removeSurrounding("[", "]")
-                destPort = uri?.port?.takeIf { it > 0 }
-                    ?: hostHeader.substringAfter(":", "80").toIntOrNull()
-                    ?: 80
-                val relPath = buildString {
-                    append(uri?.rawPath?.takeIf { it.isNotEmpty() } ?: "/")
-                    val q = uri?.rawQuery
-                    if (!q.isNullOrEmpty()) append("?").append(q)
-                }
-                val restLines = headerText.split("\r\n").drop(1)
-                    .filterNot { it.startsWith("Proxy-Connection:", ignoreCase = true) }
-                    .joinToString("\r\n")
-                rewrittenPlainHttpRequest = "$method $relPath ${parts.getOrElse(2) { "HTTP/1.1" }}\r\n$restLines".toByteArray(Charsets.ISO_8859_1)
-            }
-
-            if (destHost.isBlank()) {
-                client.close()
-                return
-            }
-
-            socks = connectViaSocks5(targetSocksHost, targetSocksPort, destHost, destPort)
-            if (socks == null) {
-                cOut.write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
-                cOut.flush()
-                client.close()
-                return
-            }
-
-            client.soTimeout = 0
-            socks.soTimeout = 0
-
-            if (method == "CONNECT") {
-                cOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
-                cOut.flush()
-            } else if (rewrittenPlainHttpRequest != null) {
-                socks.getOutputStream().write(rewrittenPlainHttpRequest)
-                socks.getOutputStream().flush()
-                TrafficMeter.recordUpload(rewrittenPlainHttpRequest.size.toLong())
-            }
-
-            val upstream = socks
-            val closeBoth = {
-                runCatching { client.close() }
-                runCatching { upstream.close() }
-                Unit
-            }
-            exec.submit {
-                TrafficMeter.relayWithMeter(cIn, upstream.getOutputStream(), isUpload = true, onCloseBoth = closeBoth)
-            }
-            TrafficMeter.relayWithMeter(upstream.getInputStream(), cOut, isUpload = false, onCloseBoth = closeBoth)
-        } catch (_: Throwable) {
-            runCatching { client.close() }
-            runCatching { socks?.close() }
-        }
+        proxyHttpClientViaSocks5(
+            client = client,
+            clientInput = client.getInputStream(),
+            targetSocksHost = targetSocksHost,
+            targetSocksPort = targetSocksPort,
+            exec = exec
+        )
     }
 
     companion object {
+        /**
+         * Handles a single HTTP / HTTPS `CONNECT` proxy client connection and forwards it into
+         * a SOCKS5 upstream (with remote DNS resolution ATYP 0x03) using graceful TCP half-close.
+         */
+        fun proxyHttpClientViaSocks5(
+            client: Socket,
+            clientInput: InputStream,
+            targetSocksHost: String,
+            targetSocksPort: Int,
+            exec: ExecutorService
+        ) {
+            var socks: Socket? = null
+            try {
+                client.tcpNoDelay = true
+                client.soTimeout = 30_000
+                val cOut = client.getOutputStream()
+
+                val headerBytes = readHttpHeader(clientInput) ?: run {
+                    client.close()
+                    return
+                }
+                val headerText = String(headerBytes, Charsets.ISO_8859_1)
+                val firstLine = headerText.lineSequence().firstOrNull()?.trim().orEmpty()
+                val parts = firstLine.split(" ")
+                if (parts.size < 2) {
+                    client.close()
+                    return
+                }
+                val method = parts[0].uppercase()
+                val targetRaw = parts[1]
+
+                val destHost: String
+                val destPort: Int
+                var rewrittenPlainHttpRequest: ByteArray? = null
+
+                if (method == "CONNECT") {
+                    destHost = targetRaw.substringBeforeLast(":").trim().removeSurrounding("[", "]")
+                    destPort = targetRaw.substringAfterLast(":", "443").toIntOrNull() ?: 443
+                } else {
+                    val uri = runCatching { URI(targetRaw) }.getOrNull()
+                    val hostHeader = headerText.lineSequence()
+                        .firstOrNull { it.startsWith("Host:", ignoreCase = true) }
+                        ?.substringAfter(":")?.trim().orEmpty()
+                    destHost = (uri?.host ?: hostHeader.substringBefore(":")).trim().removeSurrounding("[", "]")
+                    destPort = uri?.port?.takeIf { it > 0 }
+                        ?: hostHeader.substringAfter(":", "80").toIntOrNull()
+                        ?: 80
+                    val relPath = buildString {
+                        append(uri?.rawPath?.takeIf { it.isNotEmpty() } ?: "/")
+                        val q = uri?.rawQuery
+                        if (!q.isNullOrEmpty()) append("?").append(q)
+                    }
+                    val restLines = headerText.split("\r\n").drop(1)
+                        .filterNot { it.startsWith("Proxy-Connection:", ignoreCase = true) }
+                        .joinToString("\r\n")
+                    rewrittenPlainHttpRequest = "$method $relPath ${parts.getOrElse(2) { "HTTP/1.1" }}\r\n$restLines".toByteArray(Charsets.ISO_8859_1)
+                }
+
+                if (destHost.isBlank()) {
+                    client.close()
+                    return
+                }
+
+                socks = connectViaSocks5(targetSocksHost, targetSocksPort, destHost, destPort)
+                if (socks == null) {
+                    cOut.write("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+                    cOut.flush()
+                    client.close()
+                    return
+                }
+
+                client.soTimeout = 180_000
+                socks.soTimeout = 180_000
+
+                if (method == "CONNECT") {
+                    cOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+                    cOut.flush()
+                } else if (rewrittenPlainHttpRequest != null) {
+                    socks.getOutputStream().write(rewrittenPlainHttpRequest)
+                    socks.getOutputStream().flush()
+                    TrafficMeter.recordUpload(rewrittenPlainHttpRequest.size.toLong())
+                }
+
+                TrafficMeter.relayBidirectional(
+                    client = client,
+                    clientInput = clientInput,
+                    upstream = socks,
+                    upstreamInput = socks.getInputStream(),
+                    exec = exec
+                )
+            } catch (_: Throwable) {
+                runCatching { client.close() }
+                runCatching { socks?.close() }
+            }
+        }
         fun readHttpHeader(input: InputStream, maxBytes: Int = 16384): ByteArray? {
             val buf = java.io.ByteArrayOutputStream()
             var state = 0

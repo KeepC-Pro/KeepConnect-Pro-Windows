@@ -149,7 +149,8 @@ object TunnelOrchestrator {
             }
 
             val engineName = engineResult.second
-            if (settings.connectionMode == ConnectionMode.SYSTEM_PROXY) {
+            val isOvpn = engineName.startsWith("OPENVPN", ignoreCase = true)
+            if (settings.connectionMode == ConnectionMode.SYSTEM_PROXY && !isOvpn) {
                 WindowsSystemIntegration.enableSystemProxy(
                     host = "127.0.0.1",
                     httpPort = settings.localHttpPort,
@@ -162,8 +163,8 @@ object TunnelOrchestrator {
             if (settings.lanShareEnabled) {
                 LanShareProxyServer.start(
                     listenPort = settings.lanSharePort,
-                    targetSocksPort = settings.localSocksPort,
-                    targetHttpPort = settings.localHttpPort
+                    targetSocksPort = if (isOvpn) 0 else settings.localSocksPort,
+                    targetHttpPort = if (isOvpn) 0 else settings.localHttpPort
                 )
             }
 
@@ -179,7 +180,6 @@ object TunnelOrchestrator {
             }
 
             val now = System.currentTimeMillis()
-            val isOvpn = engineName.startsWith("OPENVPN", ignoreCase = true)
             _liveState.value = TunnelLiveState(
                 status = ConnectionStatus.CONNECTED,
                 activeServer = server,
@@ -339,6 +339,13 @@ object TunnelOrchestrator {
                 _liveState.value = _liveState.value.copy(status = ConnectionStatus.ERROR, statusMessage = res.second)
                 return@launch
             }
+            if (settings.lanShareEnabled) {
+                LanShareProxyServer.start(
+                    listenPort = settings.lanSharePort,
+                    targetSocksPort = settings.localSocksPort,
+                    targetHttpPort = settings.localHttpPort
+                )
+            }
             _liveState.value = TunnelLiveState(
                 status = ConnectionStatus.CONNECTED,
                 activeServer = server,
@@ -425,6 +432,14 @@ object TunnelOrchestrator {
                 return@launch
             }
 
+            if (settings.lanShareEnabled) {
+                LanShareProxyServer.start(
+                    listenPort = settings.lanSharePort,
+                    targetSocksPort = 0,
+                    targetHttpPort = 0
+                )
+            }
+
             _liveState.value = TunnelLiveState(
                 status = ConnectionStatus.CONNECTED,
                 activeServer = server,
@@ -439,6 +454,27 @@ object TunnelOrchestrator {
             startTelemetryLoop(mySeq, settings)
             probeExitGeoAndLatencyAsync(mySeq, 0, 0)
         }
+    }
+
+    /**
+     * Starts or stops the LAN Proxy Share server using the actual live tunnel upstream ports
+     * (Direct-TUN 0/0 when OpenVPN is active, or localSocksPort/localHttpPort for all proxy-core tunnels).
+     */
+    fun syncLanShareServer(settings: AppSettingsState = AppRepository.settings.value): Boolean {
+        if (!settings.lanShareEnabled) {
+            LanShareProxyServer.stop(removeFirewallRule = false)
+            return true
+        }
+        val cur = _liveState.value
+        val isOvpnConnected = cur.status == ConnectionStatus.CONNECTED &&
+            cur.activeEngineName.startsWith("OPENVPN", ignoreCase = true)
+        val targetSocks = if (isOvpnConnected) 0 else settings.localSocksPort
+        val targetHttp = if (isOvpnConnected) 0 else settings.localHttpPort
+        return LanShareProxyServer.start(
+            listenPort = settings.lanSharePort,
+            targetSocksPort = targetSocks,
+            targetHttpPort = targetHttp
+        )
     }
 
     fun switchToNextServer() {
@@ -510,7 +546,13 @@ object TunnelOrchestrator {
         }
     }
 
-    private data class GeoQuad(val first: String, val second: String, val third: String, val fourth: String)
+    private data class GeoQuad(
+        val first: String,
+        val second: String,
+        val third: String,
+        val fourth: String,
+        val timezone: String = ""
+    )
 
     private fun fetchIpAndIspFromProviders(proxy: Proxy, timeoutSec: Long = 7): GeoQuad? {
         val client = OkHttpClient.Builder()
@@ -520,7 +562,7 @@ object TunnelOrchestrator {
             .build()
         val endpoints = listOf(
             "https://ipwho.is/",
-            "http://ip-api.com/json/?fields=status,country,countryCode,city,isp,org,as,query",
+            "http://ip-api.com/json/?fields=status,country,countryCode,city,isp,org,as,query,timezone",
             "https://ipapi.co/json/"
         )
         for (url in endpoints) {
@@ -543,8 +585,11 @@ object TunnelOrchestrator {
                         obj.optString("org"),
                         obj.optString("as")
                     ).firstOrNull { it.isNotBlank() }.orEmpty().trim()
+                    val tz = obj.optJSONObject("timezone")?.optString("id").orEmpty()
+                        .ifBlank { obj.optString("timezone").takeUnless { it.startsWith("{") }.orEmpty() }
+                        .trim()
                     val loc = if (cc.isNotBlank() && city.isNotBlank()) "$cc • $city" else city.ifBlank { cc }
-                    return GeoQuad(ip, isp.ifBlank { "Unknown ISP" }, cc, loc)
+                    return GeoQuad(ip, isp.ifBlank { "Unknown ISP" }, cc, loc, tz)
                 }
             } catch (_: Throwable) {
             }
@@ -577,6 +622,9 @@ object TunnelOrchestrator {
         runCatching { FirefoxVpnEngine.stop() }
         runCatching { SniSpoofingEngine.stop() }
         runCatching { GamePingBoosterEngine.stopLiveHudMonitor() }
+        if (VpnIdentityCloakEngine.settings.value.autoRestoreOnDisconnect) {
+            runCatching { VpnIdentityCloakEngine.restoreOriginalIdentity() }
+        }
         stopAllEnginesInternal(disableWinProxy = true, flushDns = false)
     }
 
@@ -1115,6 +1163,12 @@ object TunnelOrchestrator {
                         exitIsp = geo.second
                     )
                     AppLogger.info("GeoIP", "Tunnel Exit IP verified -> ${geo.first} (${geo.fourth} • ${geo.second})")
+                    // Auto-Cloak Windows Timezone, Region & GPS to match VPN exit country if enabled!
+                    if (VpnIdentityCloakEngine.settings.value.autoCloakOnConnect && geo.third.length == 2) {
+                        VpnIdentityCloakEngine.applyCloakForCountry(geo.third, geo.timezone)
+                    } else {
+                        VpnIdentityCloakEngine.refreshAuditState(geo.third, true)
+                    }
                 }
             } catch (_: Throwable) {
             }
@@ -1129,6 +1183,9 @@ object TunnelOrchestrator {
         if (disableWinProxy) {
             WindowsSystemIntegration.disengageKillSwitch()
             WindowsSystemIntegration.disableSystemProxy()
+            if (VpnIdentityCloakEngine.settings.value.autoRestoreOnDisconnect) {
+                runCatching { VpnIdentityCloakEngine.restoreOriginalIdentity() }
+            }
         }
         AetherEngine.stopAether()
         OpenVpnEngine.stop()

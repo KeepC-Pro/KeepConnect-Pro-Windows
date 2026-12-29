@@ -68,6 +68,7 @@ import com.keepconnect.pro.engine.WindowsNativeCoreManager
 import com.keepconnect.pro.platform.WindowsSystemIntegration
 import com.keepconnect.pro.storage.AppRepository
 import com.keepconnect.pro.ui.components.DesktopToastManager
+import com.keepconnect.pro.ui.components.DraggableHorizontalRow
 import com.keepconnect.pro.ui.components.Sculpted3DCard
 import com.keepconnect.pro.ui.components.SculptedButton
 import com.keepconnect.pro.ui.components.SculptedChip
@@ -216,8 +217,8 @@ fun SniSpoofingScreen() {
                 // Injector Backend Mode Selector
                 Text(tr("موتور تزریق پکت (Injector Backend):", "Injector Backend:"), color = p.textMuted, fontSize = 11.5.sp)
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                DraggableHorizontalRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SniInjectorMode.entries.forEach { m ->
@@ -294,14 +295,14 @@ fun SniSpoofingScreen() {
                 }
 
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                DraggableHorizontalRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SniSpoofingEngine.CONNECT_TARGET_PRESETS.forEach { preset ->
                         SculptedChip(preset, connectText == preset, { connectText = preset; syncInputsToConfig() })
                     }
-                    if (selectedServer != null && selectedServer.address.isNotBlank() && !selectedServer.address.equals("auto", true)) {
+                    if (selectedServer != null && !selectedServer.isExportProtected && selectedServer.address.isNotBlank() && !selectedServer.address.equals("auto", true)) {
                         val srvEp = "${selectedServer.address}:${selectedServer.port}"
                         SculptedChip(
                             label = tr("استفاده از سرور انتخابی", "Use Selected (${selectedServer.address})"),
@@ -321,8 +322,8 @@ fun SniSpoofingScreen() {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                DraggableHorizontalRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SniSpoofingEngine.FAKE_SNI_PRESETS.forEach { sni ->
@@ -333,8 +334,8 @@ fun SniSpoofingScreen() {
                 Spacer(Modifier.height(12.dp))
                 Text(tr("اثرانگشت مرورگر (uTLS ClientHello Preset):", "uTLS ClientHello Fingerprint:"), color = p.textMuted, fontSize = 11.5.sp)
                 Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                DraggableHorizontalRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SniSpoofingEngine.UTLS_PRESETS.forEach { preset ->

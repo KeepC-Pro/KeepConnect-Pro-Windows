@@ -787,11 +787,25 @@ object SniSpoofingEngine {
     private fun loadSavedConfig(): SniSpoofingConfig {
         val modeStr = DesktopPrefs.getString("sni_injector_mode", SniInjectorMode.ACTIVE.name)
         val mode = SniInjectorMode.entries.firstOrNull { it.name == modeStr } ?: SniInjectorMode.ACTIVE
+        val rawConnect = DesktopPrefs.getString("sni_connect_target", "104.19.229.21:443").trim()
+        val rawFake = DesktopPrefs.getString("sni_fake_sni", "hcaptcha.com").trim()
+        val cleanConnect = if (!DesktopPrefs.getBoolean("sni_prefs_sanitized_v114", false)) {
+            val isIpPort = Regex("^\\d{1,3}(\\.\\d{1,3}){3}:\\d{1,5}$").matches(rawConnect)
+            val safe = if (isIpPort) rawConnect else "104.19.229.21:443"
+            DesktopPrefs.putString("sni_connect_target", safe)
+            safe
+        } else rawConnect.ifBlank { "104.19.229.21:443" }
+        val cleanFake = if (!DesktopPrefs.getBoolean("sni_prefs_sanitized_v114", false)) {
+            val safe = if (rawFake in FAKE_SNI_PRESETS) rawFake else "hcaptcha.com"
+            DesktopPrefs.putString("sni_fake_sni", safe)
+            DesktopPrefs.putBoolean("sni_prefs_sanitized_v114", true)
+            safe
+        } else rawFake.ifBlank { "hcaptcha.com" }
         return SniSpoofingConfig(
             listenHost = DesktopPrefs.getString("sni_listen_host", "127.0.0.1"),
             listenPort = DesktopPrefs.getInt("sni_listen_port", 40443).coerceIn(1024, 65535),
-            connectTarget = DesktopPrefs.getString("sni_connect_target", "104.19.229.21:443"),
-            fakeSni = DesktopPrefs.getString("sni_fake_sni", "hcaptcha.com"),
+            connectTarget = cleanConnect,
+            fakeSni = cleanFake,
             utlsPreset = DesktopPrefs.getString("sni_utls_preset", "firefox"),
             injectorMode = mode,
             fakeRepeat = DesktopPrefs.getInt("sni_fake_repeat", 1).coerceIn(1, 10),

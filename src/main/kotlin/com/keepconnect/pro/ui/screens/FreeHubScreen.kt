@@ -68,6 +68,7 @@ import com.keepconnect.pro.ui.components.CloudflareWarpBrandIcon
 import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
 import com.keepconnect.pro.ui.components.DnsTunnelBrandIcon
+import com.keepconnect.pro.ui.components.DraggableHorizontalRow
 import com.keepconnect.pro.ui.components.FirefoxBrandIcon
 import com.keepconnect.pro.ui.components.OpenVpnBrandIcon
 import com.keepconnect.pro.ui.components.ProtocolBadge
@@ -356,8 +357,8 @@ fun FreeHubScreen() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                DraggableHorizontalRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FreeConfigFinder.PROTOCOL_FILTERS.forEach { pf ->

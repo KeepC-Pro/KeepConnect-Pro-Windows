@@ -213,7 +213,7 @@ fun OpenVpnStudioScreen() {
                 Sculpted3DCard(accent = ovpnOrange, padding = PaddingValues(14.dp)) {
                     SectionHeaderRow(
                         title = tr("دریافت ۱-کلیک و ورود پروفایل (.ovpn)", "1-Click Fetch & .ovpn Import"),
-                        subtitle = SubscriptionAndVipManager.getPrimaryWorkerUrl(),
+                        subtitle = tr("دریافت سریع پروفایل OpenVPN یا انتخاب مستقیم فایل .ovpn از سیستم", "Instant 1-Click OpenVPN fetch or import local .ovpn file"),
                         accent = ovpnOrange,
                         customIcon = { OpenVpnBrandIcon(size = 28.dp) }
                     )

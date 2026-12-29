@@ -1,4 +1,4 @@
-// KeepConnect Pro — 100% Android + Windows Dual-Compatible Worker (https://kpc115.justwellplay.com)
+// KeepConnect Pro — 100% Android + Windows Dual-Compatible Cloudflare Worker Template
 // ✅ Android routes UNCHANGED:
 //    - GET  /v1/fetch?proto=...  (exact original HMAC-SHA256 + vipenc:// AES-256-GCM encryption)
 //    - GET  /v1/push             (Push announcements for Android + Windows)

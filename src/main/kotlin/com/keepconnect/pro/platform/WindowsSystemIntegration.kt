@@ -145,6 +145,7 @@ object WindowsSystemIntegration {
         "172.30.*",
         "172.31.*",
         "192.168.*",
+        "[::1]",
         "*.local"
     )
 
@@ -498,30 +499,55 @@ object WindowsSystemIntegration {
         }
     }
 
-    fun detectLanIpv4Addresses(): List<String> {
+    fun detectLanInterfaces(): List<Pair<String, String>> {
         return try {
-            val result = mutableListOf<String>()
+            val scored = mutableListOf<Triple<Int, String, String>>()
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+            val excludedTokens = listOf(
+                "wintun", "keepconnect", "keepping", "sing-box", "tap-windows",
+                "vmware", "vmnet", "virtualbox", "vbox", "hyper-v", "wsl",
+                "vethernet", "docker", "bluetooth", "teredo", "isatap",
+                "tailscale", "zerotier", "radmin", "hamachi", "openvpn",
+                "wireguard", "npcap", "loopback", "pseudo"
+            )
             for (nif in interfaces) {
                 if (!nif.isUp || nif.isLoopback || nif.isVirtual) continue
-                val disp = (nif.displayName + " " + nif.name).lowercase()
-                if (disp.contains("wintun") || disp.contains("keepconnect") || disp.contains("sing-box") || disp.contains("tap-windows")) {
-                    continue
-                }
+                val display = nif.displayName.orEmpty().trim()
+                val dispLow = (display + " " + nif.name.orEmpty()).lowercase()
+                if (excludedTokens.any { dispLow.contains(it) }) continue
+
                 for (addr in nif.inetAddresses) {
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val ip = addr.hostAddress.orEmpty()
-                        if (ip.isNotBlank() && !ip.startsWith("169.254.")) {
-                            result.add(ip)
+                        if (ip.isBlank() || ip.startsWith("169.254.") || ip.startsWith("172.19.")) continue
+                        val score = when {
+                            ip.startsWith("192.168.137.") -> 100 // Windows Mobile Hotspot / ICS
+                            dispLow.contains("wi-fi") || dispLow.contains("wifi") || dispLow.contains("wireless") || dispLow.contains("wlan") -> 95
+                            dispLow.contains("ethernet") || dispLow.contains("lan") || dispLow.contains("realtek") || dispLow.contains("intel") -> 90
+                            ip.startsWith("192.168.") -> 80
+                            ip.startsWith("10.") -> 75
+                            addr.isSiteLocalAddress -> 70
+                            else -> 40
                         }
+                        val shortLabel = when {
+                            ip.startsWith("192.168.137.") -> "Hotspot"
+                            dispLow.contains("wi-fi") || dispLow.contains("wifi") || dispLow.contains("wireless") || dispLow.contains("wlan") -> "Wi-Fi"
+                            dispLow.contains("ethernet") -> "Ethernet"
+                            else -> display.take(18).ifBlank { nif.name ?: "LAN" }
+                        }
+                        scored.add(Triple(score, shortLabel, ip))
                     }
                 }
             }
-            result.distinct()
+            scored.sortedByDescending { it.first }
+                .distinctBy { it.third }
+                .map { it.second to it.third }
         } catch (_: Throwable) {
             emptyList()
         }
     }
+
+    fun detectLanIpv4Addresses(): List<String> = detectLanInterfaces().map { it.second }
 
     /**
      * Zero-spawn, language-independent Windows adapter byte counter via native `iphlpapi.dll!GetIfTable`.
@@ -676,7 +702,7 @@ object WindowsSystemIntegration {
 
             // 2. Allow LAN subnets if Bypass Domestic & LAN / LAN Share is enabled
             if (allowLan) {
-                runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}LAN", "dir=out", "action=allow", "remoteip=192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,169.254.0.0/16", "profile=any")
+                runNetshSilent("advfirewall", "firewall", "add", "rule", "name=${KS_RULE_PREFIX}LAN", "dir=out", "action=allow", "remoteip=192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,169.254.0.0/16,100.64.0.0/10", "profile=any")
             }
 
             // 3. Allow VPN tunnel virtual subnets (Wintun IPv4+IPv6 / Sing-box / OpenVPN)
@@ -767,5 +793,117 @@ object WindowsSystemIntegration {
         names.forEach { suffix ->
             runNetshSilent("advfirewall", "firewall", "delete", "rule", "name=${KS_RULE_PREFIX}$suffix")
         }
+    }
+
+    // ==================== WINDOWS DEFENDER FIREWALL FOR LAN PROXY SHARE ====================
+
+    private const val LAN_FW_RULE_NAME = "KeepConnectPro_LANShare_In"
+    private const val FW_POLICY_ROOT = "SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy"
+    private const val FW_RULES_KEY = "$FW_POLICY_ROOT\\FirewallRules"
+
+    /**
+     * Checks via HKLM Registry (fast, locale-independent, works without Admin) whether any Windows Defender
+     * Firewall profile (Domain, Private/Standard, or Public) is currently enabled.
+     */
+    fun isWindowsFirewallEnabled(): Boolean {
+        if (!isWindowsOs) return false
+        val profiles = listOf("StandardProfile", "PublicProfile", "DomainProfile")
+        return profiles.any { prof ->
+            runCatching {
+                Advapi32Util.registryGetIntValue(
+                    WinReg.HKEY_LOCAL_MACHINE,
+                    "$FW_POLICY_ROOT\\$prof",
+                    "EnableFirewall"
+                ) == 1
+            }.getOrDefault(false)
+        }
+    }
+
+    /**
+     * Checks via HKLM Registry whether our inbound LAN Share Firewall rule exists and allows the requested port.
+     */
+    fun isLanShareFirewallRulePresent(requiredPort: Int = 0): Boolean {
+        if (!isWindowsOs) return true
+        return runCatching {
+            val values = Advapi32Util.registryGetValues(WinReg.HKEY_LOCAL_MACHINE, FW_RULES_KEY)
+            values.values.any { rawVal ->
+                val s = rawVal?.toString().orEmpty()
+                val matchesRule = s.contains("Name=$LAN_FW_RULE_NAME", ignoreCase = true) &&
+                    s.contains("Action=Allow", ignoreCase = true) &&
+                    s.contains("Active=TRUE", ignoreCase = true) &&
+                    s.contains("Dir=In", ignoreCase = true)
+                if (!matchesRule) return@any false
+                if (requiredPort !in 1024..65535) return@any true
+                val portToken = "LPort=$requiredPort"
+                s.contains("$portToken|", ignoreCase = true) ||
+                    s.endsWith(portToken, ignoreCase = true) ||
+                    s.contains(",$requiredPort,", ignoreCase = true) ||
+                    s.contains("=$requiredPort,", ignoreCase = true) ||
+                    s.contains(",$requiredPort|", ignoreCase = true)
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Creates a hardened Windows Defender Firewall inbound Allow rule ONLY for private LAN / Hotspot / Link-Local
+     * subnets across Domain, Private, and Public profiles on the strictly validated local proxy TCP ports.
+     * Public Internet IPs remain 100% blocked at the Windows Filtering Platform kernel level.
+     */
+    fun ensureLanShareFirewallRule(ports: List<Int>): Pair<Boolean, String> {
+        if (!isWindowsOs) return true to "Non-Windows OS"
+        val cleanPorts = ports.filter { it in 1024..65535 }.distinct().sorted()
+        if (cleanPorts.isEmpty()) return false to "No valid LAN proxy ports specified"
+        if (!isRunningAsAdmin()) {
+            if (!isWindowsFirewallEnabled()) {
+                return true to "Windows Firewall is OFF (LAN ports open)"
+            }
+            if (isLanShareFirewallRulePresent(cleanPorts.first())) {
+                return true to "LAN Firewall rule already active"
+            }
+            return false to "Administrator permission required to add Windows Firewall LAN inbound rule"
+        }
+        return try {
+            val portArg = cleanPorts.joinToString(",")
+            runNetshSilent("advfirewall", "firewall", "delete", "rule", "name=$LAN_FW_RULE_NAME")
+            val added = runNetshSilent(
+                "advfirewall", "firewall", "add", "rule",
+                "name=$LAN_FW_RULE_NAME",
+                "dir=in",
+                "action=allow",
+                "protocol=TCP",
+                "localport=$portArg",
+                "remoteip=localsubnet,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12,169.254.0.0/16,100.64.0.0/10,fe80::/10,fc00::/7",
+                "profile=any",
+                "enable=yes"
+            )
+            if (added) {
+                AppLogger.success("LANShare", "Windows Firewall inbound LAN rule opened for TCP ports [$portArg] (LAN subnets only)")
+                true to "Windows Firewall opened for LAN ports $portArg"
+            } else {
+                // Fallback via PowerShell New-NetFirewallRule if netsh advfirewall helper is unavailable
+                val psCmd = "Remove-NetFirewallRule -DisplayName '$LAN_FW_RULE_NAME' -ErrorAction SilentlyContinue; " +
+                    "New-NetFirewallRule -DisplayName '$LAN_FW_RULE_NAME' -Direction Inbound -Action Allow -Protocol TCP " +
+                    "-LocalPort @($portArg) -RemoteAddress @('LocalSubnet','192.168.0.0/16','10.0.0.0/8','172.16.0.0/12','100.64.0.0/10') -Profile Any | Out-Null"
+                val proc = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd)
+                    .redirectErrorStream(true)
+                    .start()
+                proc.inputStream.bufferedReader().readText()
+                proc.waitFor(8, TimeUnit.SECONDS)
+                if (proc.exitValue() == 0) {
+                    AppLogger.success("LANShare", "Windows Firewall inbound LAN rule opened via NetFirewall for TCP ports [$portArg]")
+                    true to "Windows Firewall opened for LAN ports $portArg"
+                } else {
+                    AppLogger.warn("LANShare", "Could not register Windows Firewall LAN rule for ports [$portArg]")
+                    false to "Could not add Windows Firewall inbound rule"
+                }
+            }
+        } catch (e: Throwable) {
+            false to "Firewall rule error: ${e.message}"
+        }
+    }
+
+    fun removeLanShareFirewallRule(): Boolean {
+        if (!isWindowsOs || !isRunningAsAdmin()) return false
+        return runNetshSilent("advfirewall", "firewall", "delete", "rule", "name=$LAN_FW_RULE_NAME")
     }
 }

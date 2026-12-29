@@ -24,17 +24,22 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +55,7 @@ import com.keepconnect.pro.engine.LanShareProxyServer
 import com.keepconnect.pro.engine.TunnelOrchestrator
 import com.keepconnect.pro.model.AppLanguage
 import com.keepconnect.pro.model.ConnectionMode
+import com.keepconnect.pro.model.ConnectionStatus
 import com.keepconnect.pro.model.CoreEngineChoice
 import com.keepconnect.pro.model.ThemeMode
 import com.keepconnect.pro.platform.AppPaths
@@ -65,6 +71,9 @@ import com.keepconnect.pro.ui.components.SectionHeaderRow
 import com.keepconnect.pro.ui.theme.LocalKeepPalette
 import com.keepconnect.pro.ui.theme.tr
 import java.awt.Desktop
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsDesktopScreen() {
@@ -87,11 +96,22 @@ fun SettingsDesktopScreen() {
     var customSubUaText by remember(s.customSubscriptionUserAgent) { mutableStateOf(s.customSubscriptionUserAgent) }
     var showCustomRules by remember { mutableStateOf(false) }
 
-    var lanRunning by remember { mutableStateOf(LanShareProxyServer.isRunning) }
+    val lanState by LanShareProxyServer.liveState.collectAsState()
+    val liveTunnel by TunnelOrchestrator.liveState.collectAsState()
+    val settingsScope = rememberCoroutineScope()
     var ksActive by remember { mutableStateOf(WindowsSystemIntegration.isKillSwitchActive) }
     val isAdmin = remember { WindowsSystemIntegration.isRunningAsAdmin() }
-    val lanIps = remember { WindowsSystemIntegration.detectLanIpv4Addresses() }
-    val primaryLanIp = lanIps.firstOrNull() ?: "192.168.1.x"
+    var lanInterfaces by remember { mutableStateOf(WindowsSystemIntegration.detectLanInterfaces()) }
+    var selectedLanIp by remember(lanInterfaces) { mutableStateOf(lanInterfaces.firstOrNull()?.second ?: "192.168.1.x") }
+    var lanTestResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var lanTesting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(s.lanSharePort) {
+        LanShareProxyServer.refreshFirewallStatus(s.lanSharePort)
+    }
+
+    val lanRunning = lanState.running
+    val primaryLanIp = selectedLanIp
 
     Row(
         modifier = Modifier.fillMaxSize().padding(18.dp),
@@ -342,20 +362,24 @@ fun SettingsDesktopScreen() {
                     )
                     SculptedSettingRow(
                         title = tr("اجازه اشتراک در شبکه محلی (Allow LAN Sharing)", "Allow LAN Sharing"),
-                        subtitle = tr("باز کردن پورت پروکسی روی 0.0.0.0 برای اتصال دستگاه‌های شبکه داخلی", "Binds local proxy gateway to 0.0.0.0 for LAN devices"),
+                        subtitle = tr("باز کردن پورت پروکسی روی 0.0.0.0 برای اتصال دستگاه‌های شبکه داخلی و وای‌فای", "Binds local proxy gateway to 0.0.0.0 for LAN & Wi-Fi devices"),
                         checked = s.lanShareEnabled,
                         onCheckedChange = { v ->
                             if (!v) {
-                                LanShareProxyServer.stop()
-                                lanRunning = false
+                                LanShareProxyServer.stop(removeFirewallRule = false)
                                 AppRepository.updateSettings { it.copy(lanShareEnabled = false) }
+                                lanTestResult = null
                             } else {
                                 val lp = lanPortText.toIntOrNull()?.coerceIn(1024, 65535) ?: s.lanSharePort
-                                val ok = LanShareProxyServer.start(lp, s.localSocksPort, s.localHttpPort)
-                                lanRunning = ok
-                                AppRepository.updateSettings { it.copy(lanShareEnabled = ok, lanSharePort = lp) }
+                                AppRepository.updateSettings { it.copy(lanShareEnabled = true, lanSharePort = lp) }
+                                val ok = TunnelOrchestrator.syncLanShareServer(AppRepository.settings.value)
+                                if (!ok) {
+                                    AppRepository.updateSettings { it.copy(lanShareEnabled = false) }
+                                }
+                                val isFa = s.language == AppLanguage.FA
                                 DesktopToastManager.show(
-                                    if (ok) "LAN Sharing active on $primaryLanIp:$lp" else "Could not bind LAN port $lp",
+                                    if (ok) (if (isFa) "اشتراک LAN روی $primaryLanIp:$lp فعال شد" else "LAN Sharing active on $primaryLanIp:$lp")
+                                    else LanShareProxyServer.liveState.value.lastError.ifBlank { "Could not bind LAN port $lp" },
                                     error = !ok
                                 )
                             }
@@ -365,7 +389,7 @@ fun SettingsDesktopScreen() {
 
                 Spacer(Modifier.height(10.dp))
 
-                // Share Wi-Fi Boxed Panel
+                // Share Wi-Fi / LAN Boxed Panel
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -375,6 +399,7 @@ fun SettingsDesktopScreen() {
                         .padding(12.dp)
                 ) {
                     val activePort = lanPortText.toIntOrNull()?.coerceIn(1024, 65535) ?: s.lanSharePort
+                    val fwBlocked = lanState.firewallEnabledOnWindows && !lanState.firewallRuleReady
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -388,12 +413,28 @@ fun SettingsDesktopScreen() {
                                         .clip(CircleShape)
                                         .background(if (lanRunning) p.emerald else p.accentGold)
                                 )
-                                Text(
-                                    text = tr("اشتراک وای‌فای (Share Wi-Fi Proxy)", "Share Wi-Fi (HTTP + SOCKS5)"),
-                                    color = p.textPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Black
-                                )
+                                Column {
+                                    Text(
+                                        text = tr("اشتراک وای‌فای و شبکه (Share Wi-Fi / LAN)", "Share Wi-Fi / LAN (HTTP + SOCKS5)"),
+                                        color = p.textPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                    Text(
+                                        text = if (lanRunning) {
+                                            val modeTag = if (lanState.directTunMode) "OpenVPN TUN" else "HTTP + SOCKS5"
+                                            tr(
+                                                "فعال ($modeTag) • متصل الان: ${lanState.activeConnections} • کل: ${lanState.totalConnections}",
+                                                "LISTENING ($modeTag) • Active: ${lanState.activeConnections} • Total: ${lanState.totalConnections}"
+                                            )
+                                        } else {
+                                            tr("متوقف", "STOPPED")
+                                        },
+                                        color = if (lanRunning) p.emerald else p.textMuted,
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
                             }
                             SculptedButton(
                                 text = if (lanRunning) tr("توقف", "Stop") else tr("شروع Share Wi-Fi", "Start Share Wi-Fi"),
@@ -403,21 +444,123 @@ fun SettingsDesktopScreen() {
                                 height = 32.dp,
                                 onClick = {
                                     if (lanRunning) {
-                                        LanShareProxyServer.stop()
-                                        lanRunning = false
+                                        LanShareProxyServer.stop(removeFirewallRule = false)
                                         AppRepository.updateSettings { it.copy(lanShareEnabled = false) }
+                                        lanTestResult = null
                                     } else {
-                                        val ok = LanShareProxyServer.start(activePort, s.localSocksPort, s.localHttpPort)
-                                        lanRunning = ok
-                                        AppRepository.updateSettings { it.copy(lanShareEnabled = ok, lanSharePort = activePort) }
+                                        AppRepository.updateSettings { it.copy(lanShareEnabled = true, lanSharePort = activePort) }
+                                        val ok = TunnelOrchestrator.syncLanShareServer(AppRepository.settings.value)
+                                        if (!ok) {
+                                            AppRepository.updateSettings { it.copy(lanShareEnabled = false) }
+                                        }
+                                        val isFa = s.language == AppLanguage.FA
                                         DesktopToastManager.show(
-                                            if (ok) "Wi-Fi Proxy Share active at $primaryLanIp:$activePort" else "Port bind failed",
+                                            if (ok) (if (isFa) "اشتراک وای‌فای روی $primaryLanIp:$activePort فعال شد" else "Wi-Fi Proxy Share active at $primaryLanIp:$activePort")
+                                            else LanShareProxyServer.liveState.value.lastError.ifBlank { "Port bind failed" },
                                             error = !ok
                                         )
                                     }
                                 }
                             )
                         }
+
+                        // Adapter selector when multiple real LAN / Wi-Fi / Hotspot interfaces exist
+                        if (lanInterfaces.size > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                lanInterfaces.forEach { (label, ip) ->
+                                    SculptedChip(
+                                        label = "$label ($ip)",
+                                        selected = selectedLanIp == ip,
+                                        accent = p.accentGold,
+                                        onClick = { selectedLanIp = ip }
+                                    )
+                                }
+                            }
+                        }
+
+                        // Windows Firewall Status Banner + 1-Click Allow Button
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (fwBlocked) p.danger.copy(alpha = 0.14f) else p.emerald.copy(alpha = 0.10f))
+                                .border(
+                                    0.8.dp,
+                                    if (fwBlocked) p.danger.copy(alpha = 0.55f) else p.emerald.copy(alpha = 0.42f),
+                                    RoundedCornerShape(9.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when {
+                                        !lanState.firewallEnabledOnWindows -> tr("فایروال ویندوز: غیرفعال (پورت LAN باز است ✓)", "Windows Firewall: OFF (LAN port open ✓)")
+                                        lanState.firewallRuleReady -> tr("فایروال ویندوز: مجاز برای شبکه داخلی ✓", "Windows Firewall: LAN Inbound Allowed ✓")
+                                        else -> tr("هشدار: فایروال ویندوز اتصال گوشی‌ها به LAN را مسدود می‌کند!", "Warning: Windows Firewall is blocking inbound LAN devices!")
+                                    },
+                                    color = if (fwBlocked) p.danger else p.emerald,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (fwBlocked) {
+                                    Text(
+                                        text = tr(
+                                            "روی دکمه مقابل بزنید تا فقط برای شبکه محلی (LAN) مجاز شود.",
+                                            "Click Allow to open TCP $activePort for local LAN subnets only."
+                                        ),
+                                        color = p.textMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                            }
+                            if (fwBlocked) {
+                                SculptedButton(
+                                    text = tr("باز کردن فایروال", "Allow Firewall"),
+                                    icon = Icons.Rounded.LockOpen,
+                                    height = 30.dp,
+                                    colorStart = p.emerald,
+                                    colorEnd = p.accentCyan,
+                                    onClick = {
+                                        if (WindowsSystemIntegration.isRunningAsAdmin()) {
+                                            val ports = listOf(activePort, s.localSocksPort, s.localHttpPort)
+                                                .filter { it in 1024..65535 }.distinct()
+                                            val (ok, msg) = WindowsSystemIntegration.ensureLanShareFirewallRule(ports)
+                                            LanShareProxyServer.refreshFirewallStatus(activePort)
+                                            DesktopToastManager.show(msg, error = !ok)
+                                        } else {
+                                            val ok = WindowsSystemIntegration.relaunchElevatedAndExit("allow_lan_firewall") {
+                                                TunnelOrchestrator.shutdownSynchronouslyOnExit()
+                                            }
+                                            if (!ok) {
+                                                val isFa = s.language == AppLanguage.FA
+                                                DesktopToastManager.show(
+                                                    if (isFa) "مجوز ادمین برای فایروال تایید نشد" else "Administrator permission was cancelled",
+                                                    error = true
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (lanRunning && liveTunnel.status != ConnectionStatus.CONNECTED) {
+                            Text(
+                                text = tr(
+                                    "نکته: سرور LAN آماده است؛ برای رد شدن اینترنت، ابتدا در صفحه اصلی به یک سرور VPN متصل شوید.",
+                                    "Note: LAN Gateway is listening — connect a VPN server on Dashboard so LAN devices can reach the internet."
+                                ),
+                                color = p.accentGold,
+                                fontSize = 10.5.sp
+                            )
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             QrCodePreviewBox("http://$primaryLanIp:$activePort", size = 104.dp)
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -430,21 +573,72 @@ fun SettingsDesktopScreen() {
                                 )
                                 Text(
                                     text = tr(
-                                        "در گوشی، تبلت یا کنسول متصل به همین وای‌فای، پروکسی دستی را روی آدرس بالا بگذارید.",
-                                        "Set Manual Wi-Fi Proxy on phones, tablets, or consoles on this Wi-Fi to the address above."
+                                        "در گوشی، تبلت یا کنسول متصل به همین شبکه، پروکسی HTTP یا SOCKS5 را روی آدرس بالا بگذارید. (پورت مستقیم هسته: HTTP ${s.localHttpPort} / SOCKS5 ${s.localSocksPort})",
+                                        "Set Manual HTTP or SOCKS5 Proxy on phones, tablets, or consoles on this Wi-Fi/LAN to the address above. (Core ports: HTTP ${s.localHttpPort} / SOCKS5 ${s.localSocksPort})"
                                     ),
                                     color = p.textMuted,
-                                    fontSize = 10.8.sp
+                                    fontSize = 10.5.sp
                                 )
-                                SculptedButton(
-                                    text = tr("کپی آدرس", "Copy Address"),
-                                    icon = Icons.Rounded.ContentCopy,
-                                    height = 30.dp,
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString("$primaryLanIp:$activePort"))
-                                        DesktopToastManager.show("Copied $primaryLanIp:$activePort")
-                                    }
-                                )
+                                if (lanState.lastClientIp.isNotBlank()) {
+                                    Text(
+                                        text = tr("آخرین دستگاه متصل‌شده: ${lanState.lastClientIp}", "Last LAN client: ${lanState.lastClientIp}"),
+                                        color = p.accentCyan,
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SculptedButton(
+                                        text = tr("کپی آدرس", "Copy"),
+                                        icon = Icons.Rounded.ContentCopy,
+                                        height = 30.dp,
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString("$primaryLanIp:$activePort"))
+                                            DesktopToastManager.show("Copied $primaryLanIp:$activePort")
+                                        }
+                                    )
+                                    SculptedButton(
+                                        text = if (lanTesting) tr("در حال تست...", "Testing...") else tr("تست LAN", "Test LAN"),
+                                        icon = Icons.Rounded.NetworkCheck,
+                                        height = 30.dp,
+                                        colorStart = p.accentCyan,
+                                        colorEnd = p.emerald,
+                                        onClick = {
+                                            if (lanTesting) return@SculptedButton
+                                            lanTesting = true
+                                            settingsScope.launch {
+                                                val res = withContext(Dispatchers.IO) {
+                                                    LanShareProxyServer.runLanSelfTest(primaryLanIp)
+                                                }
+                                                lanTestResult = res
+                                                lanTesting = false
+                                                DesktopToastManager.show(res.second, error = !res.first)
+                                            }
+                                        }
+                                    )
+                                    SculptedButton(
+                                        text = tr("بروزرسانی IP", "Refresh IP"),
+                                        icon = Icons.Rounded.Refresh,
+                                        height = 30.dp,
+                                        colorStart = Color(0xFF475569),
+                                        colorEnd = Color(0xFF334155),
+                                        onClick = {
+                                            val fresh = WindowsSystemIntegration.detectLanInterfaces()
+                                            lanInterfaces = fresh
+                                            selectedLanIp = fresh.firstOrNull()?.second ?: "192.168.1.x"
+                                            LanShareProxyServer.refreshFirewallStatus(activePort)
+                                            DesktopToastManager.show("LAN IP refreshed: $selectedLanIp")
+                                        }
+                                    )
+                                }
+                                lanTestResult?.let { (ok, msg) ->
+                                    Text(
+                                        text = msg,
+                                        color = if (ok) p.emerald else p.danger,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -765,6 +959,9 @@ fun SettingsDesktopScreen() {
                                 fragmentLength = fragLenText.trim().ifBlank { "10-20" },
                                 fragmentInterval = fragIntText.trim().ifBlank { "10-20" }
                             )
+                        }
+                        if (AppRepository.settings.value.lanShareEnabled) {
+                            TunnelOrchestrator.syncLanShareServer(AppRepository.settings.value)
                         }
                         DesktopToastManager.show("All Core Settings saved")
                     }

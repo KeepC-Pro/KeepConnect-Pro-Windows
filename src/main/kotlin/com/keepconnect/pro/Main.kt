@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
@@ -90,6 +91,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.keepconnect.pro.engine.AppUpdaterManager
 import com.keepconnect.pro.engine.SubscriptionAndVipManager
 import com.keepconnect.pro.engine.TunnelOrchestrator
+import com.keepconnect.pro.engine.VpnIdentityCloakEngine
 import com.keepconnect.pro.engine.WindowsPushNotificationManager
 import com.keepconnect.pro.model.AppLanguage
 import com.keepconnect.pro.model.ConnectionMode
@@ -117,6 +119,7 @@ import com.keepconnect.pro.ui.screens.DashboardScreen
 import com.keepconnect.pro.ui.screens.DnsTunnelStudioScreen
 import com.keepconnect.pro.ui.screens.FreeHubScreen
 import com.keepconnect.pro.ui.screens.GameBoosterScreen
+import com.keepconnect.pro.ui.screens.IdentityCloakScreen
 import com.keepconnect.pro.ui.screens.LogsScreen
 import com.keepconnect.pro.ui.screens.OpenVpnStudioScreen
 import com.keepconnect.pro.ui.screens.ScannerStudioScreen
@@ -151,6 +154,7 @@ fun main(args: Array<String>) {
     }
     WindowsSystemIntegration.recoverOrphanedKillSwitchOnStartup()
     WindowsSystemIntegration.recoverOrphanedSystemProxyOnStartup()
+    VpnIdentityCloakEngine.recoverOrphanedCloakOnStartup()
     AppLogger.success("App", "KeepConnect Pro Windows v1.1.4 initialized (Data: ${AppPaths.appDataDir.absolutePath})")
 
     Runtime.getRuntime().addShutdownHook(Thread {
@@ -218,7 +222,22 @@ fun main(args: Array<String>) {
                         activeTab = DesktopTab.SNI_SPOOFING
                         DesktopToastManager.show("SNI Spoofing ready ✓")
                     }
+                    pending == "allow_lan_firewall" -> {
+                        activeTab = DesktopTab.SETTINGS
+                        val curSet = AppRepository.settings.value
+                        val ports = listOf(curSet.lanSharePort, curSet.localSocksPort, curSet.localHttpPort)
+                            .filter { it in 1024..65535 }.distinct()
+                        val (fwOk, fwMsg) = WindowsSystemIntegration.ensureLanShareFirewallRule(ports)
+                        AppRepository.updateSettings { it.copy(lanShareEnabled = true) }
+                        TunnelOrchestrator.syncLanShareServer(AppRepository.settings.value)
+                        com.keepconnect.pro.engine.LanShareProxyServer.refreshFirewallStatus(curSet.lanSharePort)
+                        DesktopToastManager.show(fwMsg, error = !fwOk)
+                    }
                 }
+            }
+
+            if (settings.lanShareEnabled && !com.keepconnect.pro.engine.LanShareProxyServer.isRunning) {
+                TunnelOrchestrator.syncLanShareServer(settings)
             }
 
             if (settings.autoUpdateSubsOnStart) {
@@ -408,6 +427,7 @@ fun main(args: Array<String>) {
                                     DesktopTab.OPENVPN -> OpenVpnStudioScreen()
                                     DesktopTab.SNI_SPOOFING -> SniSpoofingScreen()
                                     DesktopTab.GAME_BOOSTER -> GameBoosterScreen()
+                                    DesktopTab.IDENTITY_CLOAK -> IdentityCloakScreen()
                                     DesktopTab.SPEED_TEST -> SpeedTestScreen()
                                     DesktopTab.SCANNERS -> ScannerStudioScreen()
                                     DesktopTab.SETTINGS -> SettingsDesktopScreen()
@@ -697,6 +717,13 @@ private fun DesktopNavigationSidebar(
                 accent = Color(0xFFEC4899),
                 selected = activeTab == DesktopTab.GAME_BOOSTER,
                 onClick = { onSelectTab(DesktopTab.GAME_BOOSTER) }
+            )
+            SidebarNavItem(
+                title = tr("ضد نشتی هویت (ساعت/GPS)", "Identity Cloak"),
+                icon = Icons.Rounded.AutoFixHigh,
+                accent = p.emerald,
+                selected = activeTab == DesktopTab.IDENTITY_CLOAK,
+                onClick = { onSelectTab(DesktopTab.IDENTITY_CLOAK) }
             )
             SidebarNavItem(
                 title = tr("تست سرعت", "Speed Test"),

@@ -61,7 +61,7 @@ object AppUpdaterManager {
     const val APP_VERSION_CODE = 114L
     private const val MAX_UPDATE_BYTES = 350L * 1024L * 1024L
     private const val PREF_UPDATE_URL = "kpc_win_vps_update_url"
-    const val DEFAULT_WORKER_UPDATE_URL = "${SubscriptionAndVipManager.DEFAULT_WORKER_PRIMARY}/v1/update"
+    const val DEFAULT_WORKER_UPDATE_URL = ""
 
     private val _state = MutableStateFlow(AppUpdaterLiveState())
     val state: StateFlow<AppUpdaterLiveState> = _state.asStateFlow()
@@ -70,7 +70,9 @@ object AppUpdaterManager {
         val saved = DesktopPrefs.getString(PREF_UPDATE_URL, "").trim()
         if (saved.isNotBlank()) return saved
         val fromProps = SubscriptionAndVipManager.getBuildPrivateProp("kpc.update.url", "")
-        return fromProps.ifBlank { DEFAULT_WORKER_UPDATE_URL }
+        if (fromProps.isNotBlank()) return fromProps
+        val primary = SubscriptionAndVipManager.getPrimaryWorkerUrl()
+        return if (primary.startsWith("https://", true)) "$primary/v1/update" else DEFAULT_WORKER_UPDATE_URL
     }
 
     fun getConfiguredVpsUpdateUrl(): String = getConfiguredUpdateUrl()

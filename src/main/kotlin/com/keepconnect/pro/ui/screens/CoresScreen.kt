@@ -61,10 +61,8 @@ import com.keepconnect.pro.platform.AppPaths
 import com.keepconnect.pro.platform.GeoAndQrUtils
 import com.keepconnect.pro.storage.AppRepository
 import com.keepconnect.pro.ui.components.DesktopToastManager
-import com.keepconnect.pro.ui.components.DnsTunnelBrandIcon
 import com.keepconnect.pro.ui.components.Sculpted3DCard
 import com.keepconnect.pro.ui.components.SculptedButton
-import com.keepconnect.pro.ui.components.SectionHeaderRow
 import com.keepconnect.pro.ui.components.SectionIconBadge
 import com.keepconnect.pro.ui.theme.LocalKeepPalette
 import com.keepconnect.pro.ui.theme.tr
@@ -86,14 +84,13 @@ fun CoresScreen() {
     val settings by AppRepository.settings.collectAsState()
     var isUpdatingAll by remember { mutableStateOf(false) }
 
-    val primaryKeys = listOf("xray", "singbox", "openvpn", "aether", "sni-spoofing", "v2fly", "warp")
-    val dnsKeys = listOf("stormdns", "masterdns", "vaydns", "slipstream", "dnstt")
-
-    val primaryCores = primaryKeys.mapNotNull { coresMap[it] }
-    val dnsCores = dnsKeys.mapNotNull { coresMap[it] }
-    val installedCount = coresMap.values.count { it.installed }
-    val primaryInstalled = primaryCores.count { it.installed }
-    val dnsInstalled = dnsCores.count { it.installed }
+    val allOrderedKeys = listOf(
+        "xray", "singbox", "openvpn", "aether",
+        "sni-spoofing", "v2fly", "warp", "stormdns",
+        "masterdns", "vaydns", "slipstream", "dnstt"
+    )
+    val allCores = allOrderedKeys.mapNotNull { coresMap[it] }
+    val installedCount = allCores.count { it.installed }
     val pageScroll = rememberScrollState()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -101,529 +98,451 @@ fun CoresScreen() {
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(pageScroll)
-                .padding(start = 18.dp, top = 18.dp, bottom = 18.dp, end = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-        // ==================== HEADER CARD: CHECKUPDATE ====================
-        Sculpted3DCard(accent = p.accentCyan, padding = PaddingValues(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // ==================== 1. COMPACT HEADER: CHECK FOR UPDATE ====================
+            Sculpted3DCard(accent = p.accentCyan, padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    SectionIconBadge(
-                        icon = Icons.Rounded.SystemUpdateAlt,
-                        accent = p.accentCyan,
-                        size = 40.dp,
-                        iconSize = 22.dp
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            text = tr("Check for Update — مرکز آپدیت برنامه و هسته‌ها", "Check for Update — App & Native Cores"),
-                            color = p.textPrimary,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            StatusLedPill(
-                                label = tr(
-                                    "$installedCount از ${coresMap.size} آماده",
-                                    "$installedCount / ${coresMap.size} Ready"
-                                ),
-                                ledColor = if (installedCount > 0) p.emerald else p.accentGold,
-                                active = installedCount > 0
-                            )
-                            StatusLedPill(
-                                label = "App ${AppUpdaterManager.APP_VERSION_NAME}",
-                                ledColor = if (updater.updateInfo?.hasUpdate == true) p.accentGold else p.accentCyan,
-                                active = true
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SculptedButton(
-                        text = tr("آپدیت برنامه", "Check App"),
-                        icon = Icons.Rounded.SystemUpdateAlt,
-                        loading = updater.isChecking,
-                        height = 36.dp,
-                        colorStart = p.accentAmethyst,
-                        colorEnd = Color(0xFF6366F1),
-                        onClick = {
-                            if (!updater.isChecking) {
-                                scope.launch {
-                                    val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                                    val info = AppUpdaterManager.checkForUpdate(
-                                        AppUpdaterManager.getConfiguredVpsUpdateUrl(),
-                                        port
-                                    )
-                                    DesktopToastManager.show(
-                                        if (settings.language == AppLanguage.FA) info.messageFa else info.messageEn,
-                                        error = !info.hasUpdate && info.messageEn.contains("fail", true)
-                                    )
-                                }
-                            }
-                        }
-                    )
-                    SculptedButton(
-                        text = tr("بررسی و آپدیت هسته‌ها", "Check & Update Cores"),
-                        icon = Icons.Rounded.Download,
-                        loading = isUpdatingAll,
-                        height = 36.dp,
-                        colorStart = p.emerald,
-                        colorEnd = p.accentCyan,
-                        onClick = {
-                            if (!isUpdatingAll) {
-                                isUpdatingAll = true
-                                scope.launch {
-                                    val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                                    val targets = coresMap.values.filter { it.installed }.map { it.key }
-                                    var okCount = 0
-                                    for (k in targets) {
-                                        if (WindowsNativeCoreManager.installOrUpdateCore(k, port)) okCount++
-                                    }
-                                    isUpdatingAll = false
-                                    val upCount = WindowsNativeCoreManager.cores.value.values.count { it.upToDate }
-                                    DesktopToastManager.show("Checked ${targets.size} core(s) — $upCount Up to Date ✓ ($okCount OK)")
-                                }
-                            }
-                        }
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(p.wellBg)
-                            .border(0.9.dp, p.cardBorder.copy(0.6f), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IconButton(
-                            onClick = {
-                                WindowsNativeCoreManager.refreshInstalledStatuses()
-                                DesktopToastManager.show("Refreshed CheckUpdate statuses")
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = p.accentCyan, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(p.wellBg)
-                            .border(0.9.dp, p.cardBorder.copy(0.6f), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IconButton(
-                            onClick = { runCatching { Desktop.getDesktop().open(AppPaths.coresDir) } },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = "Open Folder", tint = p.accentGold, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
-            }
-
-            // Optional boxed App Update Banner when a newer version is available or downloading
-            val updateInfo = updater.updateInfo
-            if (updateInfo != null && (updateInfo.hasUpdate || updater.isDownloading || updater.downloadedFile != null)) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(p.emerald.copy(alpha = 0.11f))
-                        .border(1.dp, p.emerald.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.weight(1f).padding(end = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        LedDot(color = p.emerald, glow = true)
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = if (settings.language == AppLanguage.FA) updateInfo.messageFa else updateInfo.messageEn,
-                                color = p.textPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (updater.isDownloading) {
-                                Text(
-                                    text = "${updater.progressPercent}% • ${GeoAndQrUtils.formatBytes(updater.downloadedBytes)}" +
-                                        if (updater.totalBytes > 0L) " / ${GeoAndQrUtils.formatBytes(updater.totalBytes)}" else "",
-                                    color = p.accentCyan,
-                                    fontSize = 10.5.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    val readyFile = updater.downloadedFile
-                    if (readyFile != null && readyFile.isFile) {
-                        SculptedButton(
-                            text = tr("نصب و ری‌استارت", "Install & Restart"),
-                            icon = Icons.Rounded.RestartAlt,
-                            height = 34.dp,
-                            colorStart = p.emerald,
-                            colorEnd = p.accentCyan,
-                            onClick = {
-                                val (ok, msg) = AppUpdaterManager.launchUpdateInstaller(readyFile)
-                                DesktopToastManager.show(msg, error = !ok)
-                                if (ok) {
-                                    TunnelOrchestrator.shutdownSynchronouslyOnExit()
-                                    exitProcess(0)
-                                }
-                            }
+                        SectionIconBadge(
+                            icon = Icons.Rounded.SystemUpdateAlt,
+                            accent = p.accentCyan,
+                            size = 34.dp,
+                            iconSize = 18.dp
                         )
-                    } else if (updateInfo.hasUpdate && updateInfo.downloadUrl.isNotBlank()) {
-                        SculptedButton(
-                            text = tr("دانلود نسخه جدید", "Download Update"),
-                            icon = Icons.Rounded.Download,
-                            loading = updater.isDownloading,
-                            height = 34.dp,
-                            colorStart = p.emerald,
-                            colorEnd = p.accentCyan,
-                            onClick = {
-                                scope.launch {
-                                    val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                                    val (file, msg) = AppUpdaterManager.downloadUpdatePackage(updateInfo, port)
-                                    DesktopToastManager.show(msg, error = file == null)
-                                }
-                            }
-                        )
-                    }
-                }
-                if (updater.isDownloading) {
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { updater.progressPercent / 100f },
-                        color = p.emerald,
-                        trackColor = p.cardBorder.copy(0.3f),
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp))
-                    )
-                }
-            }
-        }
-
-        // ==================== DEDICATED GEOIP & GEOSITE DATABASE MANAGER ====================
-        Sculpted3DCard(accent = p.accentGold, padding = PaddingValues(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    SectionIconBadge(icon = Icons.Rounded.Public, accent = p.accentGold, size = 34.dp, iconSize = 18.dp)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = tr("دیتابیس GeoIP و GeoSite (مسیریابی ایران، LAN و حذف تبلیغات)", "GeoIP & GeoSite Database Manager (Iran Bypass, LAN & Ad-Block)"),
+                            text = tr("Check for Update — برنامه، GeoDB و هسته‌ها", "Check for Update — App, GeoDB & Engines"),
                             color = p.textPrimary,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Black,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = geoDb.statusNote.ifBlank {
-                                tr(
-                                    "همگام‌سازی خودکار با Xray، V2Fly و Rule-Set های باینری Sing-box (.srs)",
-                                    "Auto-synced with Xray-core, V2Fly & Sing-box 1.14 local binary rule-sets (.srs)"
-                                )
-                            },
-                            color = p.textMuted,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        StatusLedPill(
+                            label = "$installedCount/${allCores.size} Ready",
+                            ledColor = if (installedCount > 0) p.accentCyan else p.accentGold,
+                            active = installedCount > 0
+                        )
+                        StatusLedPill(
+                            label = "v${AppUpdaterManager.APP_VERSION_NAME}",
+                            ledColor = if (updater.updateInfo?.hasUpdate == true) p.accentGold else p.accentAmethyst,
+                            active = true
                         )
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    StatusLedPill(
-                        label = if (geoDb.xraySynced && geoDb.v2flySynced) tr("همگام‌سازی: Xray + V2Fly", "Synced: Xray + V2Fly") else tr("نیاز به همگام‌سازی", "Needs Sync"),
-                        ledColor = if (geoDb.xraySynced && geoDb.v2flySynced) p.emerald else p.accentGold,
-                        active = geoDb.xraySynced
-                    )
-                    SculptedButton(
-                        text = tr("پوشه Geo", "Assets"),
-                        icon = Icons.Rounded.FolderOpen,
-                        height = 32.dp,
-                        colorStart = p.accentAmethyst,
-                        colorEnd = Color(0xFF6366F1),
-                        onClick = { runCatching { Desktop.getDesktop().open(AppPaths.assetsDir) } }
-                    )
-                    SculptedButton(
-                        text = tr("آپدیت کامل GeoDB", "Update All GeoDB"),
-                        icon = Icons.Rounded.Download,
-                        height = 32.dp,
-                        loading = geoDb.isUpdating,
-                        colorStart = p.accentGold,
-                        colorEnd = Color(0xFFD97706),
-                        onClick = {
-                            if (!geoDb.isUpdating) {
-                                scope.launch {
-                                    val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                                    val (ok, msg) = WindowsNativeCoreManager.updateGeoDatabase("all", geoDb.source, port)
-                                    DesktopToastManager.show(msg, error = !ok)
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SculptedButton(
+                            text = tr("آپدیت برنامه", "Check App"),
+                            icon = Icons.Rounded.SystemUpdateAlt,
+                            loading = updater.isChecking,
+                            height = 30.dp,
+                            colorStart = p.accentAmethyst,
+                            colorEnd = Color(0xFF6366F1),
+                            onClick = {
+                                if (!updater.isChecking) {
+                                    scope.launch {
+                                        val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                        val info = AppUpdaterManager.checkForUpdate(
+                                            AppUpdaterManager.getConfiguredVpsUpdateUrl(),
+                                            port
+                                        )
+                                        DesktopToastManager.show(
+                                            if (settings.language == AppLanguage.FA) info.messageFa else info.messageEn,
+                                            error = !info.hasUpdate && info.messageEn.contains("fail", true)
+                                        )
+                                    }
                                 }
                             }
+                        )
+                        SculptedButton(
+                            text = tr("بررسی هسته‌ها", "Update Cores"),
+                            icon = Icons.Rounded.Download,
+                            loading = isUpdatingAll,
+                            height = 30.dp,
+                            colorStart = p.accentCyan,
+                            colorEnd = Color(0xFF2563EB),
+                            onClick = {
+                                if (!isUpdatingAll) {
+                                    isUpdatingAll = true
+                                    scope.launch {
+                                        val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                        val targets = coresMap.values.filter { it.installed }.map { it.key }
+                                        var okCount = 0
+                                        for (k in targets) {
+                                            if (WindowsNativeCoreManager.installOrUpdateCore(k, port)) okCount++
+                                        }
+                                        isUpdatingAll = false
+                                        val upCount = WindowsNativeCoreManager.cores.value.values.count { it.upToDate }
+                                        DesktopToastManager.show("Checked ${targets.size} core(s) — $upCount Up to Date ✓ ($okCount OK)")
+                                    }
+                                }
+                            }
+                        )
+                        CompactIconAction(
+                            icon = Icons.Rounded.Refresh,
+                            tint = p.accentCyan,
+                            desc = "Refresh"
+                        ) {
+                            WindowsNativeCoreManager.refreshInstalledStatuses()
+                            DesktopToastManager.show("Refreshed Check for Update statuses")
                         }
-                    )
+                        CompactIconAction(
+                            icon = Icons.Rounded.FolderOpen,
+                            tint = p.accentGold,
+                            desc = "Open Cores Folder"
+                        ) {
+                            runCatching { Desktop.getDesktop().open(AppPaths.coresDir) }
+                        }
+                    }
                 }
-            }
 
-            Spacer(Modifier.height(10.dp))
-
-            // Source selector chips
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = tr("منبع دیتابیس:", "Database Source:"),
-                    color = p.textMuted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                GeoDataSource.entries.forEach { src ->
-                    val selected = geoDb.source == src
-                    val chipColor = if (selected) p.accentGold else p.cardBorder
-                    Box(
+                // Optional boxed App Update Banner when newer version is available or downloading
+                val updateInfo = updater.updateInfo
+                if (updateInfo != null && (updateInfo.hasUpdate || updater.isDownloading || updater.downloadedFile != null)) {
+                    Spacer(Modifier.height(7.dp))
+                    Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) p.accentGold.copy(alpha = 0.16f) else p.wellBg)
-                            .border(0.9.dp, chipColor.copy(alpha = if (selected) 0.7f else 0.45f), RoundedCornerShape(8.dp))
-                            .clickable(enabled = !geoDb.isUpdating) {
-                                WindowsNativeCoreManager.selectGeoDataSource(src)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(p.accentCyan.copy(alpha = 0.09f))
+                            .border(0.9.dp, p.accentCyan.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (settings.language == AppLanguage.FA) src.labelFa else src.labelEn,
-                            color = if (selected) p.accentGold else p.textMuted,
-                            fontSize = 10.8.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            LedDot(color = p.accentCyan, glow = true, sizeDp = 7)
+                            Text(
+                                text = (if (settings.language == AppLanguage.FA) updateInfo.messageFa else updateInfo.messageEn) +
+                                    if (updater.isDownloading) " (${updater.progressPercent}%)" else "",
+                                color = p.textPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        val readyFile = updater.downloadedFile
+                        if (readyFile != null && readyFile.isFile) {
+                            SculptedButton(
+                                text = tr("نصب و ری‌استارت", "Install & Restart"),
+                                icon = Icons.Rounded.RestartAlt,
+                                height = 28.dp,
+                                colorStart = p.accentCyan,
+                                colorEnd = Color(0xFF2563EB),
+                                onClick = {
+                                    val (ok, msg) = AppUpdaterManager.launchUpdateInstaller(readyFile)
+                                    DesktopToastManager.show(msg, error = !ok)
+                                    if (ok) {
+                                        TunnelOrchestrator.shutdownSynchronouslyOnExit()
+                                        exitProcess(0)
+                                    }
+                                }
+                            )
+                        } else if (updateInfo.hasUpdate && updateInfo.downloadUrl.isNotBlank()) {
+                            SculptedButton(
+                                text = tr("دانلود نسخه جدید", "Download"),
+                                icon = Icons.Rounded.Download,
+                                loading = updater.isDownloading,
+                                height = 28.dp,
+                                colorStart = p.accentCyan,
+                                colorEnd = Color(0xFF2563EB),
+                                onClick = {
+                                    scope.launch {
+                                        val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                        val (file, msg) = AppUpdaterManager.downloadUpdatePackage(updateInfo, port)
+                                        DesktopToastManager.show(msg, error = file == null)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    if (updater.isDownloading) {
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { updater.progressPercent / 100f },
+                            color = p.accentCyan,
+                            trackColor = p.cardBorder.copy(0.3f),
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp))
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            // 3 framed Geo database cards: GeoIP, GeoSite, Sing-box SRS
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                GeoDatabaseTileCard(
-                    title = "GeoIP (geoip.dat)",
-                    subtitle = tr("آی‌پی‌های ایران (geoip:ir) و شبکه خصوصی", "Iran IPs (geoip:ir) & Private LAN ranges"),
-                    ready = geoDb.geoIpReady,
-                    upToDate = geoDb.geoIpUpToDate,
-                    sizeText = if (geoDb.geoIpReady) GeoAndQrUtils.formatBytes(geoDb.geoIpBytes) else "Missing",
-                    updatedText = formatGeoTimestamp(geoDb.geoIpUpdatedMs),
-                    accent = p.accentCyan,
-                    loading = geoDb.isUpdating,
-                    modifier = Modifier.weight(1f),
-                    onUpdate = {
-                        scope.launch {
-                            val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                            val (ok, msg) = WindowsNativeCoreManager.updateGeoDatabase("geoip", geoDb.source, port)
-                            DesktopToastManager.show(msg, error = !ok)
-                        }
-                    }
-                )
-                GeoDatabaseTileCard(
-                    title = "GeoSite (geosite.dat)",
-                    subtitle = tr("دامنه‌های ایران (category-ir) و تبلیغات", "Iran domains (category-ir) & Ad-Block"),
-                    ready = geoDb.geoSiteReady,
-                    upToDate = geoDb.geoSiteUpToDate,
-                    sizeText = if (geoDb.geoSiteReady) GeoAndQrUtils.formatBytes(geoDb.geoSiteBytes) else "Missing",
-                    updatedText = formatGeoTimestamp(geoDb.geoSiteUpdatedMs),
-                    accent = p.emerald,
-                    loading = geoDb.isUpdating,
-                    modifier = Modifier.weight(1f),
-                    onUpdate = {
-                        scope.launch {
-                            val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                            val (ok, msg) = WindowsNativeCoreManager.updateGeoDatabase("geosite", geoDb.source, port)
-                            DesktopToastManager.show(msg, error = !ok)
-                        }
-                    }
-                )
-                GeoDatabaseTileCard(
-                    title = "Sing-box Rule-Sets (.srs)",
-                    subtitle = tr("قوانین باینری TUN: geoip-ir • geosite-ir • ads", "TUN Binary SRS: geoip-ir • geosite-ir • ads"),
-                    ready = geoDb.singBoxSrsReadyCount == geoDb.singBoxSrsTotalCount,
-                    upToDate = geoDb.srsUpToDate,
-                    sizeText = "${geoDb.singBoxSrsReadyCount}/${geoDb.singBoxSrsTotalCount} • ${GeoAndQrUtils.formatBytes(geoDb.singBoxSrsBytes)}",
-                    updatedText = formatGeoTimestamp(geoDb.singBoxSrsUpdatedMs),
-                    accent = p.accentAmethyst,
-                    loading = geoDb.isUpdating,
-                    modifier = Modifier.weight(1f),
-                    onUpdate = {
-                        scope.launch {
-                            val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                            val (ok, msg) = WindowsNativeCoreManager.updateGeoDatabase("geosrs", geoDb.source, port)
-                            DesktopToastManager.show(msg, error = !ok)
-                        }
-                    }
-                )
-            }
-
-            if (geoDb.isUpdating) {
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { (geoDb.progressPercent / 100f).coerceIn(0f, 1f) },
-                    color = p.accentGold,
-                    trackColor = p.cardBorder.copy(0.3f),
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp))
-                )
-            }
-        }
-
-        // ==================== TWO-COLUMN BOXED CORES GRID ====================
-        Row(
-            modifier = Modifier.fillMaxWidth().height(520.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Left: Primary VPN, Anti-DPI & Routing Cores
-            Sculpted3DCard(
-                accent = p.accentCyan,
-                modifier = Modifier.weight(1f).fillMaxSize()
-            ) {
-                SectionHeaderRow(
-                    title = tr("هسته‌های اصلی VPN، Anti-DPI و Geo", "Core VPN, Anti-DPI & Geo Engines"),
-                    icon = Icons.Rounded.Memory,
-                    accent = p.accentCyan,
-                    trailing = {
-                        StatusLedPill(
-                            label = "$primaryInstalled / ${primaryCores.size}",
-                            ledColor = if (primaryInstalled == primaryCores.size) p.emerald else p.accentCyan,
-                            active = primaryInstalled > 0
-                        )
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
-                val leftScroll = rememberScrollState()
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(leftScroll).padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+            // ==================== 2. COMPACT GEOIP & GEOSITE DATABASE MANAGER ====================
+            Sculpted3DCard(accent = p.accentGold, padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        primaryCores.forEach { core ->
-                            CoreBinaryRowCard(
-                                core = core,
-                                categoryTag = coreCategoryTag(core.key)
-                            ) {
-                                scope.launch {
-                                    val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                                    val ok = WindowsNativeCoreManager.installOrUpdateCore(core.key, port)
-                                    val refreshed = WindowsNativeCoreManager.cores.value[core.key]
-                                    val note = refreshed?.statusNote.orEmpty()
-                                    DesktopToastManager.show(
-                                        when {
-                                            ok && note.contains("Up to Date", ignoreCase = true) -> "${core.title}: $note"
-                                            ok -> "${core.title} updated successfully!"
-                                            else -> "Failed checking/updating ${core.title}"
-                                        },
-                                        error = !ok
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            SectionIconBadge(icon = Icons.Rounded.Public, accent = p.accentGold, size = 28.dp, iconSize = 15.dp)
+                            Text(
+                                text = tr("دیتابیس GeoIP و GeoSite (ایران، LAN، Ad-Block)", "GeoIP & GeoSite Database (Iran, LAN, Ad-Block)"),
+                                color = p.textPrimary,
+                                fontSize = 12.2.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            StatusLedPill(
+                                label = if (geoDb.xraySynced && geoDb.v2flySynced) "Synced" else "Needs Sync",
+                                ledColor = if (geoDb.xraySynced && geoDb.v2flySynced) p.accentCyan else p.accentGold,
+                                active = geoDb.xraySynced
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            GeoDataSource.entries.forEach { src ->
+                                val selected = geoDb.source == src
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (selected) p.accentGold.copy(alpha = 0.16f) else p.wellBg)
+                                        .border(
+                                            0.85.dp,
+                                            (if (selected) p.accentGold else p.cardBorder).copy(alpha = if (selected) 0.7f else 0.45f),
+                                            RoundedCornerShape(7.dp)
+                                        )
+                                        .clickable(enabled = !geoDb.isUpdating) {
+                                            WindowsNativeCoreManager.selectGeoDataSource(src)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (settings.language == AppLanguage.FA) src.labelFa else src.labelEn,
+                                        color = if (selected) p.accentGold else p.textMuted,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
                                     )
                                 }
                             }
+                            CompactIconAction(
+                                icon = Icons.Rounded.FolderOpen,
+                                tint = p.accentAmethyst,
+                                desc = "Geo Assets"
+                            ) {
+                                runCatching { Desktop.getDesktop().open(AppPaths.assetsDir) }
+                            }
+                            SculptedButton(
+                                text = tr("آپدیت همه", "Update All"),
+                                icon = Icons.Rounded.Download,
+                                height = 28.dp,
+                                loading = geoDb.isUpdating && geoDb.updatingTarget == "all",
+                                enabled = !geoDb.isUpdating,
+                                colorStart = p.accentGold,
+                                colorEnd = Color(0xFFD97706),
+                                onClick = {
+                                    if (!geoDb.isUpdating) {
+                                        scope.launch {
+                                            val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                            val (ok, msg) = WindowsNativeCoreManager.updateGeoDatabase("all", geoDb.source, port)
+                                            DesktopToastManager.show(msg, error = !ok)
+                                        }
+                                    }
+                                }
+                            )
                         }
                     }
-                    VerticalScrollbar(
-                        adapter = rememberScrollbarAdapter(leftScroll),
-                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
-                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GeoDatabaseTileCard(
+                            title = "GeoIP (geoip.dat)",
+                            subtitle = tr("آی‌پی‌های ایران (geoip:ir) و LAN", "Iran IPs (geoip:ir) & Private LAN"),
+                            ready = geoDb.geoIpReady,
+                            upToDate = geoDb.geoIpUpToDate,
+                            sizeText = if (geoDb.geoIpReady) GeoAndQrUtils.formatBytes(geoDb.geoIpBytes) else "Missing",
+                            updatedText = formatGeoTimestamp(geoDb.geoIpUpdatedMs),
+                            accent = p.accentCyan,
+                            loading = geoDb.isUpdating && (geoDb.updatingTarget == "geoip" || geoDb.updatingTarget == "all"),
+                            enabled = !geoDb.isUpdating,
+                            modifier = Modifier.weight(1f),
+                            onUpdate = {
+                                if (!geoDb.isUpdating) {
+                                    scope.launch {
+                                        val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                        val (ok, msg) = WindowsNativeCoreManager.updateGeoDatabase("geoip", geoDb.source, port)
+                                        DesktopToastManager.show(msg, error = !ok)
+                                    }
+                                }
+                            }
+                        )
+                        GeoDatabaseTileCard(
+                            title = "GeoSite (geosite.dat)",
+                            subtitle = tr("دامنه‌های ایران و Ad-Block", "Iran domains & Ad-Block"),
+                            ready = geoDb.geoSiteReady,
+                            upToDate = geoDb.geoSiteUpToDate,
+                            sizeText = if (geoDb.geoSiteReady) GeoAndQrUtils.formatBytes(geoDb.geoSiteBytes) else "Missing",
+                            updatedText = formatGeoTimestamp(geoDb.geoSiteUpdatedMs),
+                            accent = Color(0xFF38BDF8),
+                            loading = geoDb.isUpdating && (geoDb.updatingTarget == "geosite" || geoDb.updatingTarget == "all"),
+                            enabled = !geoDb.isUpdating,
+                            modifier = Modifier.weight(1f),
+                            onUpdate = {
+                                if (!geoDb.isUpdating) {
+                                    scope.launch {
+                                        val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                        val (ok, msg) = WindowsNativeCoreManager.updateGeoDatabase("geosite", geoDb.source, port)
+                                        DesktopToastManager.show(msg, error = !ok)
+                                    }
+                                }
+                            }
+                        )
+                        GeoDatabaseTileCard(
+                            title = "Sing-box Rule-Sets (.srs)",
+                            subtitle = tr("TUN: geoip-ir • geosite-ir • ads", "TUN SRS: geoip-ir • geosite-ir • ads"),
+                            ready = geoDb.singBoxSrsReadyCount == geoDb.singBoxSrsTotalCount,
+                            upToDate = geoDb.srsUpToDate,
+                            sizeText = "${geoDb.singBoxSrsReadyCount}/${geoDb.singBoxSrsTotalCount} • ${GeoAndQrUtils.formatBytes(geoDb.singBoxSrsBytes)}",
+                            updatedText = formatGeoTimestamp(geoDb.singBoxSrsUpdatedMs),
+                            accent = p.accentAmethyst,
+                            loading = geoDb.isUpdating && (geoDb.updatingTarget == "geosrs" || geoDb.updatingTarget == "all"),
+                            enabled = !geoDb.isUpdating,
+                            modifier = Modifier.weight(1f),
+                            onUpdate = {
+                                if (!geoDb.isUpdating) {
+                                    scope.launch {
+                                        val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                        val (ok, msg) = WindowsNativeCoreManager.updateGeoDatabase("geosrs", geoDb.source, port)
+                                        DesktopToastManager.show(msg, error = !ok)
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    if (geoDb.isUpdating) {
+                        LinearProgressIndicator(
+                            progress = { (geoDb.progressPercent / 100f).coerceIn(0f, 1f) },
+                            color = p.accentGold,
+                            trackColor = p.cardBorder.copy(0.3f),
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(4.dp))
+                        )
+                    }
                 }
             }
 
-            // Right: DNS Tunnel Engines (WhiteDNS / StormDNS / MasterDNS / VayDNS / Slipstream / DNSTT)
-            Sculpted3DCard(
-                accent = p.emerald,
-                modifier = Modifier.weight(1f).fillMaxSize()
-            ) {
-                SectionHeaderRow(
-                    title = tr("هسته‌های تانل DNS (White • Master • Vay • SlipNet)", "DNS Tunnel Engines (White • Master • Vay • SlipNet)"),
-                    accent = p.emerald,
-                    customIcon = { DnsTunnelBrandIcon(size = 32.dp) },
-                    trailing = {
+            // ==================== 3. UNIFIED ALL-IN-ONE CORES & DNS TUNNEL ENGINES GRID (NO SCROLL NEEDED) ====================
+            Sculpted3DCard(accent = p.accentAmethyst, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionIconBadge(icon = Icons.Rounded.Memory, accent = p.accentAmethyst, size = 28.dp, iconSize = 15.dp)
+                            Text(
+                                text = tr(
+                                    "هسته‌های VPN، ضد فیلتر و تانل DNS (Core VPN • Anti-DPI • DNS Tunnel Engines)",
+                                    "Core VPN, Anti-DPI & DNS Tunnel Engines (Unified)"
+                                ),
+                                color = p.textPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         StatusLedPill(
-                            label = "$dnsInstalled / ${dnsCores.size}",
-                            ledColor = if (dnsInstalled == dnsCores.size) p.emerald else p.accentGold,
-                            active = dnsInstalled > 0
+                            label = "$installedCount / ${allCores.size} Installed",
+                            ledColor = if (installedCount == allCores.size) p.accentCyan else p.accentAmethyst,
+                            active = installedCount > 0
                         )
                     }
-                )
-                Spacer(Modifier.height(10.dp))
-                val rightScroll = rememberScrollState()
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(rightScroll).padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        dnsCores.forEach { core ->
-                            CoreBinaryRowCard(
-                                core = core,
-                                categoryTag = "DNS"
-                            ) {
-                                scope.launch {
-                                    val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
-                                    val ok = WindowsNativeCoreManager.installOrUpdateCore(core.key, port)
-                                    val refreshed = WindowsNativeCoreManager.cores.value[core.key]
-                                    val note = refreshed?.statusNote.orEmpty()
-                                    DesktopToastManager.show(
-                                        when {
-                                            ok && note.contains("Up to Date", ignoreCase = true) -> "${core.title}: $note"
-                                            ok -> "${core.title} updated successfully!"
-                                            else -> "Failed checking/updating ${core.title}"
-                                        },
-                                        error = !ok
-                                    )
+
+                    // 3-column × 4-row ultra-clean unified grid so ALL 12 cores fit without scrolling
+                    val rows = allCores.chunked(3)
+                    rows.forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowItems.forEach { core ->
+                                CoreBinaryCompactTile(
+                                    core = core,
+                                    categoryTag = coreCategoryTag(core.key),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    scope.launch {
+                                        val port = if (TunnelOrchestrator.isConnected) live.localSocksPort else 0
+                                        val ok = WindowsNativeCoreManager.installOrUpdateCore(core.key, port)
+                                        val refreshed = WindowsNativeCoreManager.cores.value[core.key]
+                                        val note = refreshed?.statusNote.orEmpty()
+                                        DesktopToastManager.show(
+                                            when {
+                                                ok && note.contains("Up to Date", ignoreCase = true) -> "${core.title}: $note"
+                                                ok -> "${core.title} updated successfully!"
+                                                else -> "Failed checking/updating ${core.title}"
+                                            },
+                                            error = !ok
+                                        )
+                                    }
                                 }
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
-                    VerticalScrollbar(
-                        adapter = rememberScrollbarAdapter(rightScroll),
-                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight()
-                    )
                 }
             }
         }
+
+        if (pageScroll.maxValue > 0) {
+            VerticalScrollbar(
+                adapter = rememberScrollbarAdapter(pageScroll),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp, top = 8.dp, bottom = 8.dp)
+            )
         }
-        VerticalScrollbar(
-            adapter = rememberScrollbarAdapter(pageScroll),
-            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 4.dp, top = 12.dp, bottom = 12.dp)
-        )
+    }
+}
+
+@Composable
+private fun CompactIconAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    desc: String,
+    onClick: () -> Unit
+) {
+    val p = LocalKeepPalette.current
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(p.wellBg)
+            .border(0.85.dp, p.cardBorder.copy(0.6f), RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        IconButton(onClick = onClick, modifier = Modifier.size(30.dp)) {
+            Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
@@ -642,6 +561,7 @@ private fun GeoDatabaseTileCard(
     updatedText: String,
     accent: Color,
     loading: Boolean,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
     onUpdate: () -> Unit
 ) {
@@ -649,30 +569,35 @@ private fun GeoDatabaseTileCard(
     val led = if (ready) p.emerald else p.accentGold
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(p.wellBg)
-            .border(0.9.dp, (if (ready) accent else p.accentGold).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .padding(11.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .border(0.85.dp, p.cardBorder.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(led))
-                Text(title, color = p.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(led))
+                Text(title, color = p.textPrimary, fontSize = 11.2.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text(
                 text = sizeText,
                 color = if (ready) accent else p.accentGold,
-                fontSize = 10.5.sp,
+                fontSize = 9.8.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
         }
-        Text(subtitle, color = p.textMuted, fontSize = 10.2.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, color = p.textMuted, fontSize = 9.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -681,24 +606,29 @@ private fun GeoDatabaseTileCard(
             Text(
                 text = updatedText,
                 color = p.textMuted,
-                fontSize = 10.sp,
+                fontSize = 9.4.sp,
                 fontFamily = FontFamily.Monospace
             )
             SculptedButton(
                 text = when {
-                    upToDate && ready -> tr("به‌روز (Up to Date)", "Up to Date")
+                    upToDate && ready -> tr("به‌روز ✓", "Up to Date")
                     ready -> tr("آپدیت", "Update")
                     else -> tr("دانلود", "Download")
                 },
                 icon = if (upToDate && ready) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
-                height = 28.dp,
+                height = 25.dp,
                 loading = loading,
+                enabled = enabled || loading,
                 colorStart = when {
-                    upToDate && ready -> p.emerald
+                    upToDate && ready -> Color(0xFF1E293B)
                     ready -> accent
                     else -> p.accentGold
                 },
-                colorEnd = if (ready) p.emerald else Color(0xFFD97706),
+                colorEnd = when {
+                    upToDate && ready -> Color(0xFF334155)
+                    ready -> Color(0xFF2563EB)
+                    else -> Color(0xFFD97706)
+                },
                 onClick = onUpdate
             )
         }
@@ -712,26 +642,37 @@ private fun coreCategoryTag(key: String): String = when (key) {
     "aether" -> "MASQUE"
     "sni-spoofing" -> "DPI"
     "warp" -> "WARP"
-    "geodata" -> "GEO"
+    "stormdns", "masterdns", "vaydns", "slipstream", "dnstt" -> "DNS"
     else -> "x64"
+}
+
+private fun coreCategoryColor(key: String): Color = when (key) {
+    "xray", "v2fly" -> Color(0xFF38BDF8)
+    "singbox" -> Color(0xFF818CF8)
+    "openvpn" -> Color(0xFFF59E0B)
+    "aether" -> Color(0xFFA78BFA)
+    "sni-spoofing" -> Color(0xFFFB7185)
+    "warp" -> Color(0xFFF97316)
+    "stormdns", "masterdns", "vaydns", "slipstream", "dnstt" -> Color(0xFF2DD4BF)
+    else -> Color(0xFF94A3B8)
 }
 
 @Composable
 private fun LedDot(
     color: Color,
     glow: Boolean,
-    sizeDp: Int = 9
+    sizeDp: Int = 8
 ) {
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size((sizeDp + 6).dp)
+        modifier = Modifier.size((sizeDp + 4).dp)
     ) {
         if (glow) {
             Box(
                 modifier = Modifier
-                    .size((sizeDp + 6).dp)
+                    .size((sizeDp + 4).dp)
                     .clip(CircleShape)
-                    .background(color.copy(alpha = 0.24f))
+                    .background(color.copy(alpha = 0.22f))
             )
         }
         Box(
@@ -753,23 +694,23 @@ private fun StatusLedPill(
     val p = LocalKeepPalette.current
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) ledColor.copy(alpha = 0.13f) else p.wellBg)
+            .clip(RoundedCornerShape(8.dp))
+            .background(p.wellBg)
             .border(
-                width = 0.9.dp,
-                color = if (active) ledColor.copy(alpha = 0.58f) else p.cardBorder.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(10.dp)
+                width = 0.85.dp,
+                color = if (active) ledColor.copy(alpha = 0.55f) else p.cardBorder.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(8.dp)
             )
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .padding(horizontal = 7.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        LedDot(color = ledColor, glow = active, sizeDp = 7)
+        LedDot(color = ledColor, glow = active, sizeDp = 6)
         Text(
             text = label,
-            color = if (active) ledColor else p.textMuted,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.ExtraBold,
+            color = if (active) p.textPrimary else p.textMuted,
+            fontSize = 9.8.sp,
+            fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -777,159 +718,143 @@ private fun StatusLedPill(
     }
 }
 
+/**
+ * Clean, high-contrast neutral slate tile (ZERO green-on-green!) designed to fit all 12 VPN + Anti-DPI + DNS engines
+ * cleanly inside a 3x4 grid without vertical scrolling.
+ */
 @Composable
-private fun CoreBinaryRowCard(
+private fun CoreBinaryCompactTile(
     core: CoreBinaryStatus,
     categoryTag: String,
+    modifier: Modifier = Modifier,
     onInstallClick: () -> Unit
 ) {
     val p = LocalKeepPalette.current
-    val statusColor = when {
+    val tagColor = coreCategoryColor(core.key)
+    val ledColor = when {
         core.isDownloading -> p.accentCyan
         core.installed -> p.emerald
         else -> p.accentGold
     }
     val statusText = when {
-        core.isDownloading -> tr("در حال دانلود ${core.progressPercent}%", "Downloading ${core.progressPercent}%")
+        core.isDownloading -> "${core.progressPercent}%"
         core.installed -> core.version
         else -> tr("نصب نشده", "Not Installed")
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (core.installed) p.emerald.copy(alpha = 0.06f) else p.wellBg)
+        modifier = modifier
+            .clip(RoundedCornerShape(11.dp))
+            .background(p.wellBg)
             .border(
-                width = 1.dp,
+                width = 0.9.dp,
                 color = when {
-                    core.isDownloading -> p.accentCyan.copy(alpha = 0.72f)
-                    core.installed -> p.emerald.copy(alpha = 0.42f)
-                    else -> p.cardBorder.copy(alpha = 0.55f)
+                    core.isDownloading -> p.accentCyan.copy(alpha = 0.78f)
+                    core.installed -> p.cardBorder.copy(alpha = 0.78f)
+                    else -> p.cardBorder.copy(alpha = 0.45f)
                 },
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(11.dp)
             )
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // Top Row: LED + Title + Category Tag + Action Button
+        // Row 1: LED + Title + Colored Category Badge
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                modifier = Modifier.weight(1f).padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                LedDot(color = statusColor, glow = core.installed || core.isDownloading, sizeDp = 9)
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = core.title,
-                            color = p.textPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(p.cardTop.copy(alpha = 0.9f))
-                                .border(0.8.dp, p.cardBorder.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = categoryTag,
-                                color = p.textMuted,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                    }
+                LedDot(color = ledColor, glow = core.installed || core.isDownloading, sizeDp = 7)
+                Text(
+                    text = core.title,
+                    color = p.textPrimary,
+                    fontSize = 11.4.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(tagColor.copy(alpha = 0.14f))
+                    .border(0.7.dp, tagColor.copy(alpha = 0.48f), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+            ) {
+                Text(
+                    text = categoryTag,
+                    color = tagColor,
+                    fontSize = 8.4.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
 
-                    // Boxed Status Pill (Offline System Proxy + LED style)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StatusLedPill(
-                            label = statusText,
-                            ledColor = statusColor,
-                            active = core.installed || core.isDownloading
-                        )
-                        if (core.statusNote.isNotBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(p.accentCyan.copy(alpha = 0.12f))
-                                    .border(0.8.dp, p.accentCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = core.statusNote,
-                                    color = p.accentCyan,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+        // Row 2: Compact 1-line description
+        Text(
+            text = core.description,
+            color = p.textMuted,
+            fontSize = 9.6.sp,
+            lineHeight = 12.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        // Row 3: Version / Note + Crisp Contrast Action Button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                Text(
+                    text = statusText,
+                    color = if (core.installed) p.accentCyan else p.accentGold,
+                    fontSize = 9.6.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (core.statusNote.isNotBlank()) {
+                    Text(
+                        text = core.statusNote,
+                        color = p.textMuted,
+                        fontSize = 8.8.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
             SculptedButton(
                 text = when {
-                    core.upToDate && core.installed -> tr("به‌روز (Up to Date)", "Up to Date")
+                    core.upToDate && core.installed -> tr("به‌روز ✓", "Up to Date")
                     core.installed -> tr("آپدیت", "Update")
                     else -> tr("نصب", "Install")
                 },
                 icon = if (core.upToDate && core.installed) Icons.Rounded.CheckCircle else Icons.Rounded.Download,
-                height = 36.dp,
+                height = 25.dp,
                 loading = core.isDownloading,
                 colorStart = when {
-                    core.upToDate && core.installed -> p.emerald
+                    core.upToDate && core.installed -> Color(0xFF1E293B)
                     core.installed -> p.accentAmethyst
-                    else -> p.emerald
-                },
-                colorEnd = when {
-                    core.upToDate && core.installed -> Color(0xFF059669)
-                    core.installed -> Color(0xFF6366F1)
                     else -> p.accentCyan
                 },
-                modifier = Modifier.widthIn(min = 122.dp),
+                colorEnd = when {
+                    core.upToDate && core.installed -> Color(0xFF334155)
+                    core.installed -> Color(0xFF4F46E5)
+                    else -> Color(0xFF0284C7)
+                },
+                modifier = Modifier.widthIn(min = 82.dp),
                 onClick = onInstallClick
-            )
-        }
-
-        // Boxed Description Well (neat framing for all text)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(9.dp))
-                .background(p.cardBottom.copy(alpha = 0.55f))
-                .border(0.75.dp, p.cardBorder.copy(alpha = 0.4f), RoundedCornerShape(9.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-        ) {
-            Text(
-                text = core.description,
-                color = p.textMuted,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -938,7 +863,7 @@ private fun CoreBinaryRowCard(
                 progress = { core.progressPercent / 100f },
                 color = p.accentCyan,
                 trackColor = p.cardBorder.copy(0.3f),
-                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp))
+                modifier = Modifier.fillMaxWidth().height(3.5.dp).clip(RoundedCornerShape(3.dp))
             )
         }
     }

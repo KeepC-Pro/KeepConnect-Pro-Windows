@@ -99,7 +99,8 @@ object GamePingBoosterEngine {
         GameProfile("r6", "Rainbow Six Siege", "FPS", "AE • DE • NL", listOf("RainbowSix.exe", "RainbowSix_Vulkan.exe")),
         GameProfile("pubg", "PUBG: Battlegrounds", "Battle Royale", "DE • AE • TR", listOf("TslGame.exe")),
         GameProfile("gtav", "GTA V / FiveM", "Open World", "DE • NL • TR", listOf("GTA5.exe", "FiveM.exe", "FiveM_GTAProcess.exe")),
-        GameProfile("ow2", "Overwatch 2", "FPS", "BH • DE • NL", listOf("Overwatch.exe")),
+        GameProfile("battlenet", "Battle.net (Blizzard)", "Launcher / FPS", "DE • NL • BH", listOf("Battle.net.exe", "Agent.exe", "BlizzardBrowser.exe", "Overwatch.exe", "Diablo IV.exe", "Wow.exe", "WoWClassic.exe", "Hearthstone.exe", "cod.exe")),
+        GameProfile("ow2", "Overwatch 2", "FPS", "BH • DE • NL", listOf("Overwatch.exe", "Battle.net.exe")),
         GameProfile("marvel", "Marvel Rivals", "Hero Shooter", "AE • DE • NL", listOf("Marvel-Win64-Shipping.exe", "MarvelRivals_Launcher.exe")),
         GameProfile("deltaforce", "Delta Force", "Tactical FPS", "DE • AE • SG", listOf("DeltaForceClient-Win64-Shipping.exe")),
         GameProfile("roblox", "Roblox", "Sandbox", "DE • NL • US", listOf("RobloxPlayerBeta.exe")),
@@ -110,7 +111,7 @@ object GamePingBoosterEngine {
     val GAME_REGIONS: List<GameRegionEndpoint> = listOf(
         GameRegionEndpoint("ae-dubai", "Dubai (Middle East)", "AE", "dynamodb.me-central-1.amazonaws.com", 443, "CS2 • EA FC • R6 • Fortnite"),
         GameRegionEndpoint("bh-bahrain", "Bahrain (AWS ME)", "BH", "dynamodb.me-south-1.amazonaws.com", 443, "Valorant BH • Warzone • Apex"),
-        GameRegionEndpoint("de-frankfurt", "Frankfurt (EU Central)", "DE", "dynamodb.eu-central-1.amazonaws.com", 443, "Valorant • CS2 • LoL • Dota 2"),
+        GameRegionEndpoint("de-frankfurt", "Frankfurt (EU Central)", "DE", "dynamodb.eu-central-1.amazonaws.com", 443, "Battle.net • Valorant • CS2 • LoL"),
         GameRegionEndpoint("tr-istanbul", "Istanbul / South EU", "TR", "dynamodb.eu-south-1.amazonaws.com", 443, "Valorant TR • PUBG • GTA"),
         GameRegionEndpoint("se-stockholm", "Stockholm (EU North)", "SE", "dynamodb.eu-north-1.amazonaws.com", 443, "CS2 • Dota 2 • Apex"),
         GameRegionEndpoint("gb-london", "London / EU West", "GB", "dynamodb.eu-west-2.amazonaws.com", 443, "LoL EUW • Fortnite • Roblox")

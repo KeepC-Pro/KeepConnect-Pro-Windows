@@ -84,6 +84,7 @@ import com.keepconnect.pro.scanner.PingAndSpeedTester
 import com.keepconnect.pro.storage.AppRepository
 import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
+import com.keepconnect.pro.ui.components.DraggableHorizontalRow
 import com.keepconnect.pro.ui.components.ProConfigEditorDialog
 import com.keepconnect.pro.ui.components.ProtocolBadge
 import com.keepconnect.pro.ui.components.QrCodePreviewBox
@@ -162,8 +163,8 @@ fun ServersScreen() {
                 accent = p.accentCyan
             )
             Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            DraggableHorizontalRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -311,8 +312,8 @@ fun ServersScreen() {
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.width(260.dp)
                 )
-                Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                DraggableHorizontalRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     protocols.forEach { pr ->

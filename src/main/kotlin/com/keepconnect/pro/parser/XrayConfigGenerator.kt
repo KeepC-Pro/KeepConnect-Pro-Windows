@@ -144,7 +144,8 @@ object XrayConfigGenerator {
                 put(
                     "queryStrategy",
                     when {
-                        settings.enableIpv6 && settings.preferIpv6 -> "UseIPv6"
+                        // CRITICAL: Never use IPv6-only "UseIPv6" — it breaks all IPv4-only hosts and IPv4-only ISPs!
+                        // "UseIP" resolves dual-stack A + AAAA cleanly so both IPv4 & IPv6 destinations work seamlessly.
                         settings.enableIpv6 -> "UseIP"
                         else -> "UseIPv4"
                     }
@@ -231,7 +232,14 @@ object XrayConfigGenerator {
             put("tag", "direct")
             put("protocol", "freedom")
             put("settings", JSONObject().apply {
-                put("domainStrategy", if (settings.enableIpv6) "UseIPv4v6" else "UseIPv4")
+                put(
+                    "domainStrategy",
+                    when {
+                        settings.enableIpv6 && settings.preferIpv6 -> "UseIPv6v4"
+                        settings.enableIpv6 -> "UseIPv4v6"
+                        else -> "UseIPv4"
+                    }
+                )
             })
         })
         outbounds.put(JSONObject().apply {
@@ -287,6 +295,9 @@ object XrayConfigGenerator {
                     put("172.16.0.0/12")
                     put("192.168.0.0/16")
                     put("127.0.0.0/8")
+                    put("::1/128")
+                    put("fc00::/7")
+                    put("fe80::/10")
                 }
             })
             put("outboundTag", "direct")
@@ -309,9 +320,9 @@ object XrayConfigGenerator {
             }
         }
 
-        // CRITICAL ANTI-LEAK: Use "AsIs" whenever no local IP-based GeoIP routing is required!
-        // In "AsIs" mode, Xray forwards raw domain names straight inside the encrypted tunnel to the remote server,
-        // eliminating 100% of local ISP DNS leaks and preventing poisoned 10.10.34.x IPs from matching geoip:private -> direct!
+        // CRITICAL ANTI-LEAK & IPv6 STABILITY:
+        // Use "AsIs" whenever no local IP-based GeoIP routing is required (including when IPv6 is enabled on IPv4-only ISPs!).
+        // In "AsIs" mode, Xray forwards raw domain names straight inside the encrypted tunnel so the remote VPS resolves both A & AAAA!
         val needsIpResolutionForRouting = (settings.bypassIran && hasGeoIp) || hasCustomIpRules
         root.put("routing", JSONObject().apply {
             put("domainStrategy", if (needsIpResolutionForRouting) "IPIfNonMatch" else "AsIs")

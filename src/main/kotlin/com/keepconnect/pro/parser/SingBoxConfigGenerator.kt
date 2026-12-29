@@ -111,12 +111,15 @@ object SingBoxConfigGenerator {
                 dnsRules.put(JSONObject().apply {
                     put("domain", JSONArray().apply { put(cleanSrv) })
                     put("server", "dns-direct")
+                    // Always resolve outer VPN server via IPv4 on local ISP so IPv6-enabled TUN never stalls on IPv4-only ISPs!
+                    put("strategy", "ipv4_only")
                 })
             }
             if (settings.bypassIran && !isGameSplitMode) {
                 dnsRules.put(JSONObject().apply {
                     put("domain_suffix", JSONArray().apply { put(".ir"); put("ir") })
                     put("server", "dns-direct")
+                    put("strategy", "ipv4_only")
                 })
             }
             if (settings.enableFakeDns && !isGameSplitMode) {
@@ -159,8 +162,15 @@ object SingBoxConfigGenerator {
                     put("10.0.0.0/8")
                     put("172.16.0.0/12")
                     put("192.168.0.0/16")
+                    put("100.64.0.0/10")
                     put("127.0.0.0/8")
                     put("169.254.0.0/16")
+                    if (settings.enableIpv6 && !isGameSplitMode) {
+                        put("::1/128")
+                        put("fc00::/7")
+                        put("fe80::/10")
+                        put("ff00::/8")
+                    }
                 })
             })
         })
@@ -204,6 +214,11 @@ object SingBoxConfigGenerator {
         if (cleanSrv.matches(Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$"))) {
             rules.put(JSONObject().apply {
                 put("ip_cidr", JSONArray().apply { put("$cleanSrv/32") })
+                put("outbound", "direct")
+            })
+        } else if (cleanSrv.contains(":") && !cleanSrv.equals("auto", true)) {
+            rules.put(JSONObject().apply {
+                put("ip_cidr", JSONArray().apply { put("$cleanSrv/128") })
                 put("outbound", "direct")
             })
         }
@@ -358,12 +373,14 @@ object SingBoxConfigGenerator {
                 dnsRules.put(JSONObject().apply {
                     put("domain", JSONArray().apply { put(cfg.server) })
                     put("server", "dns-direct")
+                    put("strategy", "ipv4_only")
                 })
             }
             if (settings.bypassIran) {
                 dnsRules.put(JSONObject().apply {
                     put("domain_suffix", JSONArray().apply { put(".ir"); put("ir") })
                     put("server", "dns-direct")
+                    put("strategy", "ipv4_only")
                 })
             }
             if (settings.enableFakeDns) {
@@ -409,8 +426,15 @@ object SingBoxConfigGenerator {
                     put("10.0.0.0/8")
                     put("172.16.0.0/12")
                     put("192.168.0.0/16")
+                    put("100.64.0.0/10")
                     put("127.0.0.0/8")
                     put("169.254.0.0/16")
+                    if (settings.enableIpv6 && !isGameSplitMode) {
+                        put("::1/128")
+                        put("fc00::/7")
+                        put("fe80::/10")
+                        put("ff00::/8")
+                    }
                 })
                 put("stack", "gvisor")
             })

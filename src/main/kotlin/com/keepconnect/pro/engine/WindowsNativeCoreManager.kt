@@ -91,6 +91,7 @@ data class GeoDatabaseState(
     val v2flySynced: Boolean = false,
     val source: GeoDataSource = GeoDataSource.IRAN_RULES,
     val isUpdating: Boolean = false,
+    val updatingTarget: String = "",
     val progressPercent: Int = 0,
     val statusNote: String = ""
 )
@@ -819,13 +820,19 @@ object WindowsNativeCoreManager {
         source: GeoDataSource = _geoDb.value.source,
         activeSocksPort: Int = 0
     ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val normTarget = target.lowercase().ifBlank { "all" }
         selectGeoDataSource(source)
-        _geoDb.value = _geoDb.value.copy(isUpdating = true, progressPercent = 5, statusNote = "Preparing ${source.labelEn}...")
-        updateState("geodata") { it.copy(isDownloading = true, progressPercent = 5, statusNote = "Updating GeoDatabase ($target)...") }
+        _geoDb.value = _geoDb.value.copy(
+            isUpdating = true,
+            updatingTarget = normTarget,
+            progressPercent = 5,
+            statusNote = "Checking $normTarget (${source.labelEn})..."
+        )
+        updateState("geodata") { it.copy(isDownloading = true, progressPercent = 5, statusNote = "Updating GeoDatabase ($normTarget)...") }
 
         try {
             var skippedCount = 0
-            val ok = when (target.lowercase()) {
+            val ok = when (normTarget) {
                 "geoip" -> {
                     val (resOk, skipped) = updateSingleGeoDatFile("geoip.dat", source.geoIpUrls, activeSocksPort, 10, 90)
                     if (skipped) skippedCount++
@@ -858,14 +865,15 @@ object WindowsNativeCoreManager {
                 }
             }
             refreshInstalledStatuses()
-            val allAlreadyUpToDate = ok && ((target.lowercase() == "all" && skippedCount == 3) || (target.lowercase() != "all" && skippedCount > 0))
+            val allAlreadyUpToDate = ok && ((normTarget == "all" && skippedCount == 3) || (normTarget != "all" && skippedCount > 0))
             val msg = when {
-                allAlreadyUpToDate -> "Geo Database ($target) is already Up to Date ✓"
-                ok -> "Geo Database ($target) updated & synced to Xray / V2Fly / Sing-box ✓"
-                else -> "Geo Database ($target) partially failed — retry with VPN connected"
+                allAlreadyUpToDate -> "Geo Database ($normTarget) is already Up to Date ✓"
+                ok -> "Geo Database ($normTarget) updated & synced ✓"
+                else -> "Geo Database ($normTarget) failed — retry with VPN connected"
             }
             _geoDb.value = _geoDb.value.copy(
                 isUpdating = false,
+                updatingTarget = "",
                 progressPercent = if (ok) 100 else 0,
                 statusNote = msg
             )
@@ -874,14 +882,14 @@ object WindowsNativeCoreManager {
                     isDownloading = false,
                     progressPercent = if (ok) 100 else 0,
                     upToDate = ok,
-                    statusNote = if (allAlreadyUpToDate) "Up to Date ✓" else if (ok) "GeoIP, GeoSite & SRS updated" else "GeoData update failed"
+                    statusNote = if (allAlreadyUpToDate) "Up to Date ✓" else if (ok) "GeoDB ($normTarget) updated" else "GeoData update failed"
                 )
             }
             if (ok) AppLogger.success("GeoDB", msg) else AppLogger.warn("GeoDB", msg)
             ok to msg
         } catch (e: Throwable) {
             val err = "GeoDB error: ${e.message}"
-            _geoDb.value = _geoDb.value.copy(isUpdating = false, progressPercent = 0, statusNote = err)
+            _geoDb.value = _geoDb.value.copy(isUpdating = false, updatingTarget = "", progressPercent = 0, statusNote = err)
             updateState("geodata") { it.copy(isDownloading = false, progressPercent = 0, statusNote = err) }
             AppLogger.error("GeoDB", err)
             false to err
@@ -1044,15 +1052,50 @@ object WindowsNativeCoreManager {
 
     private fun installOpenVpnCore(activeSocksPort: Int): Boolean {
         updateState("openvpn") { it.copy(isDownloading = true, progressPercent = 8, statusNote = "Finding latest OpenVPN 2.6 x64 release...") }
-        val indexUrl = "https://build.openvpn.net/downloads/releases/"
-        val fallbackMsiName = "OpenVPN-2.6.23-I002-amd64.msi"
-        val html = DnsCleanResolver.fetchUrlSmart(indexUrl, activeSocksPort, 12_000).orEmpty()
-        val msiName = Regex("""OpenVPN-2\.6\.\d+-I\d+-amd64\.msi""").find(html)?.value ?: fallbackMsiName
-        val msiUrl = "$indexUrl$msiName"
-        val verTag = Regex("""2\.6\.\d+""").find(msiName)?.value ?: "2.6"
-        if (findOpenVpnExe() != null && isCoreAlreadyUpToDate("openvpn", verTag)) {
-            markCoreUpToDate("openvpn", verTag)
+        val indexMirrors = listOf(
+            "https://swupdate.openvpn.org/community/releases/",
+            "https://build.openvpn.net/downloads/releases/"
+        )
+        val msiRegex = Regex("""OpenVPN-2\.6\.(\d+)-I(\d+)-amd64\.msi""")
+        val candidateUrls = mutableListOf<Pair<String, String>>() // url -> verTag
+
+        for (base in indexMirrors) {
+            val html = DnsCleanResolver.fetchUrlSmart(base, activeSocksPort, 12_000).orEmpty()
+            val matches = msiRegex.findAll(html).toList()
+            if (matches.isNotEmpty()) {
+                val sorted = matches.sortedWith(
+                    compareByDescending<MatchResult> { it.groupValues[1].toIntOrNull() ?: 0 }
+                        .thenByDescending { it.groupValues[2].toIntOrNull() ?: 0 }
+                )
+                sorted.take(2).forEach { m ->
+                    val name = m.value
+                    val tag = "2.6.${m.groupValues[1]}"
+                    candidateUrls.add("$base$name" to tag)
+                }
+                break
+            }
+        }
+        // Verified fallback mirrors in case directory listing HTML is unavailable
+        listOf(
+            "OpenVPN-2.6.14-I001-amd64.msi" to "2.6.14",
+            "OpenVPN-2.6.13-I001-amd64.msi" to "2.6.13",
+            "OpenVPN-2.6.12-I001-amd64.msi" to "2.6.12"
+        ).forEach { (name, tag) ->
+            indexMirrors.forEach { base ->
+                val pair = "$base$name" to tag
+                if (candidateUrls.none { it.first == pair.first }) candidateUrls.add(pair)
+            }
+        }
+
+        val topVerTag = candidateUrls.firstOrNull()?.second ?: "2.6.14"
+        if (findOpenVpnExe() != null && isCoreAlreadyUpToDate("openvpn", topVerTag)) {
+            markCoreUpToDate("openvpn", topVerTag)
             return true
+        }
+
+        // Stop active OpenVPN process cleanly before replacing binaries so openvpn.exe isn't file-locked
+        if (OpenVpnEngine.isRunning) {
+            runCatching { OpenVpnEngine.stop() }
         }
 
         val tmpMsi = File(AppPaths.openVpnDir, "openvpn_setup.msi")
@@ -1060,12 +1103,24 @@ object WindowsNativeCoreManager {
         runCatching { stageDir.deleteRecursively() }
         stageDir.mkdirs()
 
-        updateState("openvpn") { it.copy(progressPercent = 15, statusNote = "Downloading OpenVPN $verTag ($msiName)...") }
-        val downloaded = downloadBinaryFile(msiUrl, tmpMsi, activeSocksPort) { pct ->
-            updateState("openvpn") { it.copy(progressPercent = 15 + (pct * 65 / 100)) }
-        }
-        if (!downloaded || !tmpMsi.isFile || tmpMsi.length() < 500_000L) {
+        var downloaded = false
+        var chosenVer = topVerTag
+        for ((msiUrl, verTag) in candidateUrls) {
+            val msiFileName = msiUrl.substringAfterLast("/")
+            updateState("openvpn") { it.copy(progressPercent = 15, statusNote = "Downloading OpenVPN $verTag ($msiFileName)...") }
             runCatching { tmpMsi.delete() }
+            val ok = downloadBinaryFile(msiUrl, tmpMsi, activeSocksPort, minBytes = 500_000L) { pct ->
+                updateState("openvpn") { it.copy(progressPercent = 15 + (pct * 65 / 100)) }
+            }
+            if (ok && tmpMsi.isFile && tmpMsi.length() >= 500_000L) {
+                downloaded = true
+                chosenVer = verTag
+                break
+            }
+        }
+        if (!downloaded) {
+            runCatching { tmpMsi.delete() }
+            runCatching { stageDir.deleteRecursively() }
             updateState("openvpn") { it.copy(isDownloading = false, statusNote = "Download failed (enable VPN or retry)") }
             return false
         }
@@ -1079,7 +1134,7 @@ object WindowsNativeCoreManager {
             pb.redirectErrorStream(true)
             val proc = pb.start()
             proc.inputStream.bufferedReader().readText()
-            proc.waitFor(45, TimeUnit.SECONDS)
+            proc.waitFor(60, TimeUnit.SECONDS)
 
             val extractedExe = stageDir.walkTopDown().firstOrNull { it.isFile && it.name.equals("openvpn.exe", true) }
             if (extractedExe == null) {
@@ -1092,7 +1147,6 @@ object WindowsNativeCoreManager {
                     f.copyTo(File(AppPaths.openVpnDir, f.name), overwrite = true)
                 }
             }
-            // Also copy wintun.dll if located anywhere inside the extracted MSI tree
             stageDir.walkTopDown()
                 .filter { it.isFile && it.name.equals("wintun.dll", true) }
                 .firstOrNull()
@@ -1100,9 +1154,18 @@ object WindowsNativeCoreManager {
 
             runCatching { tmpMsi.delete() }
             runCatching { stageDir.deleteRecursively() }
+            saveInstalledTag("openvpn", chosenVer)
             refreshInstalledStatuses()
-            updateState("openvpn") { it.copy(isDownloading = false, progressPercent = 100, statusNote = "Installed OpenVPN $verTag + Wintun") }
-            AppLogger.success("CoreUpdater", "OpenVPN $verTag + Wintun installed cleanly to ${AppPaths.openVpnDir.absolutePath}")
+            updateState("openvpn") {
+                it.copy(
+                    isDownloading = false,
+                    progressPercent = 100,
+                    latestVersion = chosenVer,
+                    upToDate = true,
+                    statusNote = "Up to Date ✓ (v$chosenVer)"
+                )
+            }
+            AppLogger.success("CoreUpdater", "OpenVPN $chosenVer + Wintun installed cleanly to ${AppPaths.openVpnDir.absolutePath}")
             return true
         } catch (e: Throwable) {
             runCatching { tmpMsi.delete() }

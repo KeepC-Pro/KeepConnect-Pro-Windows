@@ -1,8 +1,10 @@
 package com.keepconnect.pro.engine
 
+import com.keepconnect.pro.model.AppLanguage
 import com.keepconnect.pro.platform.AppLogger
 import com.keepconnect.pro.platform.DesktopPrefs
 import com.keepconnect.pro.scanner.DnsCleanResolver
+import com.keepconnect.pro.storage.AppRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,7 +67,8 @@ object WindowsPushNotificationManager {
             delay(2500L)
             while (isActive) {
                 val port = if (TunnelOrchestrator.isConnected) TunnelOrchestrator.liveState.value.localSocksPort else 0
-                runCatching { pollNow(activeSocksPort = port, isFa = true) }
+                val isFaNow = AppRepository.settings.value.language == AppLanguage.FA
+                runCatching { pollNow(activeSocksPort = port, isFa = isFaNow) }
                 delay(POLL_INTERVAL_MS)
             }
         }
@@ -112,7 +115,7 @@ object WindowsPushNotificationManager {
 
     suspend fun pollNow(
         activeSocksPort: Int = 0,
-        isFa: Boolean = true
+        isFa: Boolean = AppRepository.settings.value.language == AppLanguage.FA
     ): List<PushNotificationMessage> = withContext(Dispatchers.IO) {
         val mirrors = SubscriptionAndVipManager.getCloudflareWorkerMirrors()
         var rawJson: String? = null

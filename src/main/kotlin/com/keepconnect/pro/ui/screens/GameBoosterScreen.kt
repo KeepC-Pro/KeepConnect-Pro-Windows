@@ -85,6 +85,7 @@ import com.keepconnect.pro.platform.WindowsSystemIntegration
 import com.keepconnect.pro.storage.AppRepository
 import com.keepconnect.pro.ui.components.CountryFlagIcon
 import com.keepconnect.pro.ui.components.DesktopToastManager
+import com.keepconnect.pro.ui.components.DraggableHorizontalRow
 import com.keepconnect.pro.ui.components.OpenVpnBrandIcon
 import com.keepconnect.pro.ui.components.Sculpted3DCard
 import com.keepconnect.pro.ui.components.SculptedButton
@@ -250,8 +251,8 @@ fun GameBoosterScreen() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                DraggableHorizontalRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -686,7 +687,11 @@ fun GameBoosterScreen() {
                                 if (ovpnActive) {
                                     TunnelOrchestrator.disconnect()
                                 } else if (activeOvpnProfile == null) {
-                                    DesktopToastManager.show("ابتدا پروفایل OpenVPN دریافت یا ایمپورت کنید", error = true)
+                                    val isFaNow = AppRepository.settings.value.language == com.keepconnect.pro.model.AppLanguage.FA
+                                    DesktopToastManager.show(
+                                        if (isFaNow) "ابتدا پروفایل OpenVPN دریافت یا ایمپورت کنید" else "Fetch or import an OpenVPN (.ovpn) profile first",
+                                        error = true
+                                    )
                                 } else {
                                     TunnelOrchestrator.connectOpenVpn(
                                         activeOvpnProfile,
